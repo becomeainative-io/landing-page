@@ -125,6 +125,8 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
 .ev td{padding:6px 10px;font-size:13px}
 .ev{min-width:0}
 @media (max-width:640px){#panel .in{padding:0 16px 40px}.top{padding-top:20px}.tabs button{padding:8px 10px}.stage .n{font-size:24px}}
+
+.person-tag,.person-event{border:1px solid var(--rule);padding:16px;margin:12px 0;overflow-wrap:anywhere}.person-tag-head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px}.person-tag-head .mono{font-size:12px;color:var(--muted)}.person-tag p{margin:0;font-size:14px}.person-event dl{font-size:14px;grid-template-columns:max-content minmax(0,1fr)}.person-event details{margin-top:12px}.person-event summary{cursor:pointer;color:var(--pen)}.person-event pre{font:12px/1.5 "IBM Plex Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0 0;background:var(--desk);padding:12px}.person-tag .tag{white-space:normal}
 </style>
 </head>
 <body>
@@ -687,14 +689,67 @@ function formsSection(l) {
       <dl class="qa">${keys.map(k => `<dt>${esc(k)}</dt><dd>${esc(typeof p[k] === 'object' ? JSON.stringify(p[k]) : p[k])}</dd>`).join('')}</dl></div>`;
   }).join('');
 }
-function funnelSection(l) {
-  const stages = FUNNEL.map(([b, n]) => `<li class="${l.reached.has(b) ? '' : 'dim'}"><span class="bnum">${b}</span>${esc(n)}
-    <span class="mono dim">${l.reached.has(b) ? esc(day(l.reached.get(b)) || 'yes') : b === STOP ? 'no' : 'not yet'}</span></li>`).join('');
-  const rows = l.events.map(e => `<tr${e.block === STOP ? ' style="font-weight:700"' : ''}><td><span class="bnum">${e.block}</span></td><td class="mono">${e.move ?? ''}</td>
-    <td class="mono nowrap">${esc(time16(e.occurred_at))}</td><td class="mono">${esc(e.external_source)}</td><td class="mono">${esc(e.external_id)}</td></tr>`).join('');
-  return `<div class="sec"><div class="h">FUNNEL STAGES, from the events of the lead</div><ul class="pos" style="list-style:none;padding:0">${stages}</ul></div>
-    <div class="sec"><div class="h">EVENTS (${l.events.length}), view crm_funnel_events</div><div class="wrap"><table class="ev" style="min-width:0">
-      <thead><tr><th>Block</th><th>Move</th><th>Time, UTC</th><th>Source</th><th>Source ID</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+function tagsSection(l) {
+  const assigned = l.personRecord?.tags || [];
+  if (!assigned.length) return '<div class="sec"><div class="h">TAGS (0)</div><p class="dim">No tags assigned to this person.</p></div>';
+  const definitions = new Map(l.tagDefinitions.map(t => [t.tag, t]));
+  const tags = [...new Set(assigned)].sort((a, b) => {
+    const x = definitions.get(a), y = definitions.get(b);
+    return (x?.scope || '').localeCompare(y?.scope || '') || (y?.weight ?? -1) - (x?.weight ?? -1) || a.localeCompare(b);
+  });
+  return `<div class="sec"><div class="h">TAGS (${tags.length})</div>${tags.map(tag => {
+    const def = definitions.get(tag);
+    return `<article class="person-tag"><div class="person-tag-head"><span class="tag pen">${esc(tag)}</span>
+      ${def ? `<span class="mono">Scope: ${esc(def.scope)}</span><span class="mono">Weight: ${esc(def.weight ?? 'None')}</span>`
+        : '<span class="mono">No catalog definition</span>'}</div>
+      <p>${esc(def?.description || 'This tag has no definition in the current catalog.')}</p></article>`;
+  }).join('')}</div>`;
+}
+function eventTime(value) {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? String(value || '') : d.toISOString().replace('T', ' ').replace('Z', ' UTC');
+}
+function eventsSection(l) {
+  const events = l.personEvents || [];
+  if (!events.length) return '<div class="sec"><div class="h">EVENTS (0)</div><p class="dim">No events recorded for this person.</p></div>';
+  const definitions = new Map(l.eventDefinitions.map(t => [t.type, t.description]));
+  return `<div class="sec"><div class="h">EVENTS (${events.length}), newest first</div>${events.map(e =>
+    `<article class="person-event"><div class="person-tag-head"><span class="tag pen" title="${esc(definitions.get(e.type) || '')}">${esc(e.type)}</span>
+      ${e.scope ? `<span class="mono">${esc(e.scope)}</span>` : ''}<span class="mono">#${esc(e.id)}</span></div>
+      <dl><dt>Occurred</dt><dd>${esc(eventTime(e.occurred_at))}</dd><dt>Actor</dt><dd>${esc(e.actor)}</dd>
+        <dt>Recorded</dt><dd>${esc(eventTime(e.recorded_at))}</dd></dl>
+      <details><summary>Event data</summary><pre>${esc(JSON.stringify(e.data || {}, null, 2))}</pre></details></article>`
+  ).join('')}</div>`;
+}
+// Read only this person's journal. Multiple Kanbox accounts share the same person history.
+async function readPersonEvents(personId) {
+  const version = authVersion, events = [];
+  for (let from = 0; ; from += 1000) {
+    if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
+    const {data, error} = await sb.from('events').select('id,scope,type,actor,occurred_at,recorded_at,data')
+      .eq('person_id', personId).order('occurred_at', {ascending: false}).order('id', {ascending: false}).range(from, from + 999);
+    if (error) throw dbError(error);
+    if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
+    events.push(...data);
+    if (data.length < 1000) return events;
+  }
+}
+async function loadPersonHistory(l) {
+  if (l.history) return l.history;
+  const version = authVersion;
+  l.history = (async () => {
+    const [person, tags, types] = await Promise.all([
+      sb.from('people').select('id,tags').eq('linkedin_plain_id', l.plainId).limit(1),
+      readAll('tags', 'tag,scope,description,weight', ['tag']),
+      readAll('event_types', 'type,description', ['type'])
+    ]);
+    if (person.error) throw dbError(person.error);
+    const record = person.data[0] || null;
+    const events = record ? await readPersonEvents(record.id) : [];
+    if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
+    l.personRecord = record; l.tagDefinitions = tags; l.eventDefinitions = types; l.personEvents = events;
+  })();
+  try { await l.history; } catch (e) { l.history = null; throw e; }
 }
 
 /* ---------- lead card ---------- */
@@ -727,7 +782,7 @@ function openLead(id) {
   const l = leads.find(x => x.id === id); if (!l) return;
   current = id;
   const initials = l.name.split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase();
-  const tabs = [['conv', `Conversation (${l.messageCount})`], ['profile', 'Profile'], ['forms', 'Tally forms'], ['funnel', `Funnel (${l.events.length})`]];
+  const tabs = [['conv', `Conversation (${l.messageCount})`], ['profile', 'Profile'], ['forms', 'Tally forms'], ['tags', 'Tags'], ['events', 'Events']];
   const loading = '<div class="sec dim">Reading the database…</div>';
   $('detail').innerHTML = `
     <div class="top">
@@ -739,7 +794,8 @@ function openLead(id) {
     <div class="pane" data-pane="conv">${loading}</div>
     <div class="pane" data-pane="profile">${loading}</div>
     <div class="pane" data-pane="forms">${loading}</div>
-    <div class="pane" data-pane="funnel">${funnelSection(l)}</div>`;
+    <div class="pane" data-pane="tags">${loading}</div>
+    <div class="pane" data-pane="events">${loading}</div>`;
   document.querySelectorAll('.tabs [data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
   $('panel').classList.add('open');
   showTab(tab);
@@ -754,7 +810,20 @@ function openLead(id) {
     showTab(tab);
   }).catch(e => {
     if (current !== id) return;
-    document.querySelectorAll('.pane:not([data-pane="funnel"])').forEach(p => p.innerHTML = `<div class="sec" style="color:#B00020">Not read: ${esc(e.message)}</div>`);
+    document.querySelectorAll('.pane[data-pane="conv"],.pane[data-pane="profile"],.pane[data-pane="forms"]').forEach(p => p.innerHTML = `<div class="sec" style="color:#B00020">Not read: ${esc(e.message)}</div>`);
+  });
+  const historyVersion = authVersion;
+  loadPersonHistory(l).then(() => {
+    if (current !== id || historyVersion !== authVersion) return;
+    document.querySelector('.pane[data-pane="tags"]').innerHTML = tagsSection(l);
+    document.querySelector('.pane[data-pane="events"]').innerHTML = eventsSection(l);
+    document.querySelector('.tabs [data-tab="tags"]').textContent = `Tags (${new Set(l.personRecord?.tags || []).size})`;
+    document.querySelector('.tabs [data-tab="events"]').textContent = `Events (${l.personEvents.length})`;
+    showTab(tab, false);
+  }).catch(e => {
+    if (current !== id || historyVersion !== authVersion) return;
+    for (const key of ['tags', 'events']) document.querySelector(`.pane[data-pane="${key}"]`).innerHTML =
+      `<div class="sec" role="alert">Not read: ${esc(e.message)}</div>`;
   });
 }
 function closePanel() { $('panel').classList.remove('open'); current = null; renderRows(); }
