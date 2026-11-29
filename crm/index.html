@@ -10,8 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;700;800&family=IBM+Plex+Mono:wght@400;500&family=Caveat:wght@700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
 <style>
-/* CRM2: the same CRM as crm.html, but it reads the contacts database in Supabase, not the lead files.
-   The final lead view is in db/crm-bain-tag-view.sql. At this time, CRM2 only reads. */
+/* The CRM reads contacts from Supabase. See db/crm-contact-directory.sql. */
 :root{--paper:#fff;--desk:#F4F5F7;--ink:#111;--muted:#4A4E5A;--struck:#8A8F99;--rule:#DADDE3;--rule-strong:#B5B9C2;--pen:#1A4DFF;--marker:#F6E94A}
 *{box-sizing:border-box;border-radius:0}
 [hidden]{display:none!important}
@@ -62,6 +61,17 @@ main{padding:0 clamp(16px,4vw,48px) 48px}
 input,select,textarea{font:inherit;border:1px solid var(--rule-strong);padding:7px 10px;background:var(--paper);color:var(--ink)}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--pen);outline-offset:-1px}
 .filters input[type=search]{flex:1 1 220px;min-width:0}
+.scope{display:flex;margin:20px 0 12px}
+.scope button+button{margin-left:-1px}
+.scope [aria-pressed=true]{background:var(--desk);border-bottom:2px solid var(--pen);font-weight:700}
+.country-filter{position:relative}
+.country-filter summary{cursor:pointer}
+.country-options{position:absolute;z-index:5;top:calc(100% + 4px);left:0;width:min(256px,calc(100vw - 32px));max-height:280px;overflow:auto;background:var(--paper);border:1px solid var(--rule-strong);padding:8px}
+.country-options label{display:flex;align-items:center;gap:8px;padding:4px;cursor:pointer}
+.country-options button{margin-bottom:4px}
+.tag-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+.tag-form select{flex:1 1 240px;min-width:0;max-width:100%}
+@media(max-width:520px){.filters input[type=search]{flex-basis:100%}}
 .chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--rule-strong);padding:7px 10px;cursor:pointer;user-select:none}
 .chip input{margin:0}
 .count{color:var(--muted);font-size:12px;margin-left:auto}
@@ -166,19 +176,30 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
     <p style="margin-top:16px"><button class="btn primary" id="retry">Try again</button></p>
   </section>
   <section id="app" hidden>
+    <div class="scope" id="list-scope" role="group" aria-label="Contact list" hidden>
+      <button class="btn" id="scope-bain" type="button" aria-pressed="true">BAIN leads</button>
+      <button class="btn" id="scope-all" type="button" aria-pressed="false">All contacts</button>
+    </div>
     <div class="funnel" id="funnel"></div>
     <div class="filters">
-      <input type="search" id="q" placeholder="Search name, company, LinkedIn Plain ID, title, last messages">
+      <input type="search" id="q" aria-label="Search contacts" placeholder="Search name, company, LinkedIn, title, last messages">
+      <details id="country-filter" class="country-filter" hidden>
+        <summary id="country-summary" class="btn">All countries</summary>
+        <div class="country-options">
+          <button id="clear-countries" class="btn" type="button">Clear selection</button>
+          <div id="country-options"></div>
+        </div>
+      </details>
       <select id="f-account"><option value="">All accounts</option></select>
       <select id="f-label"><option value="">All labels</option></select>
       <select id="f-status" title="The status from the reply check (n8n bain lead reply check)">
         <option value="">All statuses</option><option value="stop">Stop</option><option value="not-stop">Not stopped</option>
         <option value="reply">Checked: reply</option><option value="none">No check</option>
       </select>
-      <label class="chip"><input type="checkbox" id="f-replied"> Lead replied</label>
-      <label class="chip"><input type="checkbox" id="f-reply"> Lead wrote last</label>
-      <label class="chip"><input type="checkbox" id="f-us"> We wrote last</label>
-      <span class="count mono" id="count"></span>
+      <label class="chip" id="replied-filter"><input type="checkbox" id="f-replied"> Lead replied</label>
+      <label class="chip" id="reply-filter"><input type="checkbox" id="f-reply"> Lead wrote last</label>
+      <label class="chip" id="us-filter"><input type="checkbox" id="f-us"> We wrote last</label>
+      <span class="count mono" id="count" role="status"></span>
     </div>
     <div class="filters cols" id="cols"></div>
     <div class="wrap">
@@ -217,6 +238,16 @@ const time16 = s => (s || '').slice(0, 16).replace('T', ' ');
 const $ = id => document.getElementById(id);
 
 let leads = [], stageFilter = '', sortKey = 'last', sortDir = -1, current = null;
+let listScope = 'bain', contactRows = [], contactPage = 0, contactRequest = 0, contactTimer;
+let directoryAvailable = false;
+let allCountries = null, countryRequest, activeCard = null;
+const countrySelection = new Set();
+const countryNames = new Intl.DisplayNames(['en'], {type: 'region', fallback: 'none'});
+const countryLabel = country => country === '' ? 'Country unknown' :
+  (/^[a-z]{2}$/.test(country) ? countryNames.of(country.toUpperCase()) : null) ||
+  country.replace(/\p{L}[\p{L}\p{M}]*/gu, word => word[0].toUpperCase() + word.slice(1));
+const BAIN_COLUMNS = 'account_id,member_id,linkedin_plain_id,account,name,headline,job,company,location,country,picture,linkedin_public_id,labels,connected_at,invitation_message,messages,replied,last_at,last_from_lead,lead_text,lead_at,us_text,us_at,person_id,tags,bain_tags,stage_tag,stage_weight,stage_at';
+let replyStatus = new Map();
 let sessionUser = null, authVersion = 0, authEvent = 0, recovery = ['recovery', 'invite'].includes(new URLSearchParams(location.hash.slice(1)).get('type'));
 const healthChecks = new Map();
 function setHealth(name, ok, detail) {
@@ -276,23 +307,31 @@ async function readAll(view, select, order) {
 }
 function dbError(e) {
   if (e.code === 'PGRST106') return new Error('The schema crm is not in the REST API. In Supabase, open Project Settings, Data API, and add crm to "Exposed schemas".');
-  return new Error(e.message || String(e));
+  return Object.assign(new Error(e.message || String(e)), {code: e.code});
 }
 function toLead(r) {
   const l = {
     id: r.person_id != null ? `person-${r.person_id}` : `${r.account_id}-${r.member_id}`, personId: r.person_id ?? null, accountId: r.account_id, memberId: r.member_id,
-    name: r.name || '', headline: r.headline || '', job: r.job || '', company: r.company || '', location: r.location || '',
+    name: r.name || '', headline: r.headline || '', job: r.job || '', company: r.company || '', location: r.location || '', country: r.country || '',
     picture: r.picture || '', plainId: r.linkedin_plain_id ?? '',
     linkedin: r.linkedin_public_id ? `https://www.linkedin.com/in/${r.linkedin_public_id}` : '', publicId: r.linkedin_public_id || '',
     label: r.labels || '', account: r.account || String(r.account_id), invitation: r.invitation_message || '',
-    connected: r.connected_at || '', messageCount: r.messages, replied: r.replied,
+    connected: r.connected_at || '', messageCount: r.messages ?? null, replied: r.replied,
     last: r.last_at || '', leadLast: r.last_from_lead === true, usLast: r.last_from_lead === false,
     leadMsg: r.lead_at ? {text: r.lead_text, at: r.lead_at} : null, leadAt: r.lead_at || '',
     usMsg: r.us_at ? {text: r.us_text, at: r.us_at} : null, usAt: r.us_at || '',
     tags: r.tags || [], bainTags: r.bain_tags || [],
     stage: r.stage_tag || '', stageWeight: r.stage_weight ?? -1, stageAt: r.stage_at || ''
   };
-  l.hay = [l.name, l.company, l.plainId, l.headline, l.job, l.location, ...l.tags, r.lead_text, r.us_text].join(' ').toLowerCase();
+  l.hay = [l.name, l.company, l.plainId, l.publicId, l.headline, l.job, l.location, ...l.tags, r.lead_text, r.us_text].join(' ').toLowerCase();
+  return l;
+}
+function toBainLead(r) {
+  const l = toLead(r), s = replyStatus.get(`${l.accountId}-${l.memberId}`);
+  l.check = s?.decision ? {decision: s.decision, reason: s.reason || '', words: s.lead_words || '', at: s.checked_at || ''} : null;
+  l.stopped = l.tags.includes(STOP);
+  l.status = l.stopped ? 'stop' : l.check?.decision || '';
+  if (l.stopped) { l.leadLast = false; l.hay += ' stop'; }
   return l;
 }
 async function loadAll() {
@@ -310,8 +349,13 @@ async function loadAll() {
       throw e;
     }
   };
+  let hasDirectory = true;
   const [rows, runs, statuses, accounts, tagDefinitions] = await Promise.all([
-    checkedRead('Lead list', 'crm_leads', 'account_id,member_id,linkedin_plain_id,account,name,headline,job,company,location,picture,linkedin_public_id,labels,connected_at,invitation_message,messages,replied,last_at,last_from_lead,lead_text,lead_at,us_text,us_at,person_id,tags,bain_tags,stage_tag,stage_weight,stage_at', ['person_id']),
+    checkedRead('Lead list', 'crm_bain_leads', BAIN_COLUMNS, ['person_id']).catch(e => {
+      if (e.code !== 'PGRST205' && e.code !== '42P01') throw e;
+      hasDirectory = false;
+      return checkedRead('Lead list', 'crm_leads', BAIN_COLUMNS.replace(',country,', ','), ['person_id']);
+    }),
     readAll('sync_runs', 'id,source,account_id,status,finished_at,error', ['id']),
     checkedRead('Reply checks', 'crm_lead_status', 'account_id,member_id,linkedin_plain_id,tags,stopped,decision,reason,lead_words,checked_at,n8n_execution_id', ['account_id', 'member_id']),
     readAll('kanbox_accounts', 'id,person', ['id']),
@@ -326,18 +370,22 @@ async function loadAll() {
   syncHealth('tally', 'Tally sync', recentRuns, accounts);
   setBainStages(tagDefinitions);
   // Reply checks are diagnostic information. The database tag view defines the stage.
-  const statusOf = new Map(statuses.map(s => [`${s.account_id}-${s.member_id}`, s]));
-  leads = rows.map(r => {
-    const l = toLead(r), s = statusOf.get(`${l.accountId}-${l.memberId}`);
-    l.check = s && s.decision ? {decision: s.decision, reason: s.reason || '', words: s.lead_words || '', at: s.checked_at || ''} : null;
-    l.stopped = l.tags.includes(STOP);
-    l.status = l.stopped ? 'stop' : l.check ? l.check.decision : '';
-    if (l.stopped) { l.leadLast = false; l.hay += ' stop'; }
-    return l;
-  }).sort((a, b) => a.name.localeCompare(b.name));
+  replyStatus = new Map(statuses.map(s => [`${s.account_id}-${s.member_id}`, s]));
+  leads = rows.map(toBainLead).sort((a, b) => a.name.localeCompare(b.name));
+  directoryAvailable = hasDirectory;
+  $('list-scope').hidden = !hasDirectory;
+  $('country-filter').hidden = !hasDirectory;
+  if (!hasDirectory) {
+    countrySelection.clear();
+    if (listScope === 'all') setListScope('bain', false);
+  }
+  renderColumnPicker();
+  if (listScope === 'bain') renderHead();
   $('start').hidden = true; $('app').hidden = false; $('act').hidden = false;
-  buildFilters(); render();
-  if (current) openLead(current);
+  allCountries = null;
+  buildFilters();
+  if (listScope === 'all') { renderCountryOptions(); void loadCountries(); queueContactSearch(); }
+  else { renderCountryOptions(); render(); if (current) openLead(current); }
 }
 
 /* ---------- start ---------- */
@@ -363,6 +411,11 @@ $('reload').onclick = start;
 function clearCRM() {
   authVersion++;
   leads = []; current = null;
+  activeCard = null; contactRows = []; contactRequest++; allCountries = null; countryRequest = null;
+  directoryAvailable = false;
+  countrySelection.clear(); replyStatus.clear();
+  $('q').value = ''; $('country-filter').open = false;
+  setListScope('bain', false);
   $('panel').classList.remove('open');
   for (const id of ['detail', 'rows', 'funnel', 'count']) $(id).replaceChildren();
   $('app').hidden = true; $('start').hidden = true;
@@ -432,12 +485,130 @@ function buildFilters() {
   fill('f-account', leads.map(l => l.account), 'All accounts');
   fill('f-label', leads.flatMap(l => l.label.split(', ')), 'All labels');
 }
+function searchText() {
+  const query = $('q').value.trim();
+  const profile = query.match(/^(?:https?:\/\/)?(?:[\w-]+\.)?linkedin\.com\/in\/([^/?#]+)/i);
+  if (!profile) return query;
+  try { return decodeURIComponent(profile[1]); } catch (e) { return profile[1]; }
+}
+function renderCountryOptions() {
+  const values = listScope === 'all' ? allCountries : leads.map(l => l.country);
+  const options = [...new Set([...(values || []), ...countrySelection])].sort((a, b) =>
+    Number(!a) - Number(!b) || countryLabel(a).localeCompare(countryLabel(b)));
+  $('country-options').innerHTML = options.map(country =>
+    `<label><input type="checkbox" value="${esc(country)}"${countrySelection.has(country) ? ' checked' : ''}> ${esc(countryLabel(country))}</label>`
+  ).join('') || (values ? 'No countries found.' : 'Reading countries…');
+  updateCountrySummary();
+}
+function updateCountrySummary() {
+  $('country-summary').textContent = countrySelection.size
+    ? `Countries (${countrySelection.size})` : 'All countries';
+  $('clear-countries').disabled = !countrySelection.size;
+}
+async function loadCountries() {
+  if (allCountries || countryRequest) return;
+  const request = sb.rpc('contact_countries');
+  countryRequest = request;
+  try {
+    const {data, error} = await request;
+    if (countryRequest !== request) return;
+    if (error) throw dbError(error);
+    allCountries = data;
+    if (listScope === 'all') renderCountryOptions();
+  } catch (e) {
+    if (countryRequest !== request || listScope !== 'all') return;
+    $('country-options').insertAdjacentHTML('beforeend', '<p role="alert">Could not read countries.</p><button id="retry-countries" class="btn" type="button">Try again</button>');
+    $('retry-countries').onclick = () => { renderCountryOptions(); void loadCountries(); };
+  } finally {
+    if (countryRequest === request) countryRequest = null;
+  }
+}
+function filterCountries() {
+  updateCountrySummary();
+  if (listScope === 'all') { contactPage = 0; queueContactSearch(); }
+  else { page = 0; render(); }
+}
+$('country-options').addEventListener('change', e => {
+  if (e.target.checked) countrySelection.add(e.target.value);
+  else countrySelection.delete(e.target.value);
+  filterCountries();
+});
+$('clear-countries').onclick = () => { countrySelection.clear(); renderCountryOptions(); filterCountries(); };
+document.addEventListener('click', e => {
+  const filter = $('country-filter');
+  if (filter.open && !filter.contains(e.target)) filter.open = false;
+});
+function setListScope(scope, read = true) {
+  listScope = scope;
+  const all = scope === 'all';
+  contactRequest++;
+  contactRows = []; contactPage = 0; page = 0;
+  $('scope-bain').setAttribute('aria-pressed', String(!all));
+  $('scope-all').setAttribute('aria-pressed', String(all));
+  $('q').placeholder = all ? 'Search name, company, LinkedIn' : 'Search name, company, LinkedIn, title, last messages';
+  for (const id of ['funnel', 'f-account', 'f-label', 'f-status', 'replied-filter', 'reply-filter', 'us-filter', 'cols']) $(id).hidden = all;
+  renderCountryOptions();
+  if (!all) renderHead();
+  if (!read) return;
+  if (all) {
+    $('head').innerHTML = '<th scope="col">Contact</th><th scope="col">Country</th><th scope="col">Account</th><th scope="col">BAIN tags</th>';
+    void loadCountries();
+    queueContactSearch();
+  } else {
+    render();
+  }
+}
+$('scope-bain').onclick = () => { if (listScope !== 'bain') setListScope('bain'); };
+$('scope-all').onclick = () => { if (listScope !== 'all') setListScope('all'); };
+
+function queueContactSearch(delay = 0) {
+  if (!sessionUser || listScope !== 'all') return;
+  clearTimeout(contactTimer);
+  const request = ++contactRequest;
+  contactRows = [];
+  $('pager').innerHTML = '';
+  $('count').textContent = 'Reading contacts…';
+  $('rows').innerHTML = '';
+  contactTimer = setTimeout(async () => {
+    if (request !== contactRequest) return;
+    try {
+      const {data, error} = await sb.rpc('search_contacts', {
+        p_query: searchText(), p_countries: [...countrySelection], p_offset: contactPage * PAGE_SIZE
+      });
+      if (request !== contactRequest) return;
+      if (error) throw dbError(error);
+      contactRows = data.rows.map(r => {
+        const contact = toBainLead(r);
+        contact.stopped ||= contact.bainTags.includes(STOP);
+        return contact;
+      });
+      $('count').textContent = `${data.total} contacts`;
+      $('rows').innerHTML = contactRows.map(l => `<tr>
+        <td><button type="button" class="btn" data-d="${esc(l.id)}">${esc(l.name)}</button>
+        <div class="sub">${esc(l.company || l.headline)}</div></td>
+        <td>${esc(countryLabel(l.country))}</td><td>${esc(l.account)}</td>
+        <td><div class="tags">${l.bainTags.map(t => `<span class="tag pen">${esc(t)}</span>`).join('')}</div></td>
+        </tr>`).join('') || '<tr><td colspan="4" class="empty">No contacts match this search.</td></tr>';
+      $('rows').querySelectorAll('[data-d]').forEach(b => b.onclick = () => openLead(b.dataset.d));
+      renderPager(data.total, contactPage, 'contacts', next => {
+        contactPage = next; queueContactSearch();
+      });
+    } catch (e) {
+      if (request !== contactRequest) return;
+      $('count').textContent = '';
+      $('rows').innerHTML = `<tr><td colspan="4" class="empty" role="alert">Could not read contacts. ${esc(e.message)}
+        <button class="btn" id="retry-contacts" type="button">Try again</button></td></tr>`;
+      $('retry-contacts').onclick = () => queueContactSearch();
+    }
+  }, delay);
+}
 function filtered(ignoreStage) {
-  const q = $('q').value.trim().toLowerCase();
+  const q = searchText().toLowerCase();
   const a = $('f-account').value, lb = $('f-label').value, st = $('f-status').value;
   const statusOk = l => !st || (st === 'stop' ? l.stopped : st === 'not-stop' ? !l.stopped : st === 'reply' ? l.status === 'reply' : !l.check);
   return leads.filter(l =>
     (ignoreStage || !stageFilter || String(l.stage) === stageFilter) && statusOk(l) &&
+    (!countrySelection.size || countrySelection.has(l.country)) &&
     (!q || l.hay.includes(q)) && (!a || l.account === a) && (!lb || l.label.split(', ').includes(lb)) &&
     (!$('f-replied').checked || l.replied) && (!$('f-reply').checked || l.leadLast) && (!$('f-us').checked || l.usLast));
 }
@@ -466,6 +637,7 @@ const COLUMNS = [
   {k: 'name', title: 'Lead', on: true, td: l => `<td class="lead-cell"><div class="nm">${esc(l.name)}</div>${l.company ? `<div class="co">${esc(l.company)}</div>` : ''}<div class="sub">${esc(l.headline)}</div></td>`},
   {k: 'plainId', title: 'LinkedIn Plain ID', on: true, td: l => `<td class="mono nowrap">${l.plainId !== '' ? esc(l.plainId) : '<span class="dim">none</span>'}</td>`},
   {k: 'account', title: 'Account', on: true, td: l => `<td>${esc(l.account)}</td>`},
+  {k: 'country', title: 'Country', on: false, td: l => `<td>${esc(countryLabel(l.country))}</td>`},
   {k: 'label', title: 'Label', on: false, td: l => `<td><span class="tag">${esc(l.label)}</span></td>`},
   {k: 'connected', title: 'Connected', on: true, td: l => `<td class="mono nowrap">${l.connected ? esc(day(l.connected)) : '<span class="dim">-</span>'}</td>`},
   {k: 'stage', title: 'Stage', on: true, td: l => `<td>${stageTag(l)}</td>`},
@@ -478,9 +650,10 @@ const COLS_KEY = 'bain-crm2-column-choices';
 let choices = {};
 try { const s = JSON.parse(localStorage.getItem(COLS_KEY)); if (s && typeof s === 'object' && !Array.isArray(s)) choices = s; } catch (e) {}
 let shown = new Set(COLUMNS.filter(c => choices[c.k] ?? c.on).map(c => c.k));
-const visibleCols = () => COLUMNS.filter(c => shown.has(c.k));
+const availableCols = () => COLUMNS.filter(c => directoryAvailable || c.k !== 'country');
+const visibleCols = () => availableCols().filter(c => shown.has(c.k));
 function renderColumnPicker() {
-  $('cols').innerHTML = '<span class="lbl">Columns:</span>' + COLUMNS.map(c =>
+  $('cols').innerHTML = '<span class="lbl">Columns:</span>' + availableCols().map(c =>
     `<label class="chip"><input type="checkbox" data-col="${c.k}"${shown.has(c.k) ? ' checked' : ''}> ${esc(c.title)}</label>`).join('');
   $('cols').querySelectorAll('[data-col]').forEach(cb => cb.onchange = () => {
     cb.checked ? shown.add(cb.dataset.col) : shown.delete(cb.dataset.col);
@@ -529,17 +702,21 @@ function pageOf(list) {
   const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   page = Math.min(page, pages - 1);
   const from = page * PAGE_SIZE;
+  renderPager(list.length, page, 'leads', next => { page = next; renderRows(); });
+  return list.slice(from, from + PAGE_SIZE);
+}
+function renderPager(total, index, unit, goToPage) {
+  const pages = Math.ceil(total / PAGE_SIZE), from = index * PAGE_SIZE;
   const btn = (p, t, off) => `<button class="btn" data-page="${p}"${off ? ' disabled' : ''}>${t}</button>`;
-  $('pager').innerHTML = list.length > PAGE_SIZE
-    ? btn(0, 'First', page === 0) + btn(page - 1, 'Previous', page === 0)
-      + `<span class="mono">Page ${page + 1} of ${pages}, leads ${from + 1}-${Math.min(from + PAGE_SIZE, list.length)} of ${list.length}</span>`
-      + btn(page + 1, 'Next', page >= pages - 1) + btn(pages - 1, 'Last', page >= pages - 1)
+  $('pager').innerHTML = pages > 1
+    ? btn(0, 'First', index === 0) + btn(index - 1, 'Previous', index === 0)
+      + `<span class="mono">Page ${index + 1} of ${pages}, ${unit} ${from + 1}-${Math.min(from + PAGE_SIZE, total)} of ${total}</span>`
+      + btn(index + 1, 'Next', index >= pages - 1) + btn(pages - 1, 'Last', index >= pages - 1)
     : '';
   $('pager').querySelectorAll('[data-page]').forEach(b => b.onclick = () => {
-    page = +b.dataset.page; renderRows();
+    goToPage(+b.dataset.page);
     $('app').querySelector('.wrap').scrollIntoView({block: 'start'});
   });
-  return list.slice(from, from + PAGE_SIZE);
 }
 function renderRows() {
   const list = filtered(false).sort((x, y) => { const a = (sortKey === 'stage' ? x.stageWeight : x[sortKey]) ?? '', b = (sortKey === 'stage' ? y.stageWeight : y[sortKey]) ?? ''; return (a < b ? -1 : a > b ? 1 : 0) * sortDir; });
@@ -565,6 +742,7 @@ function activeFilters() {
     lb ? `Label: ${lb}` : '',
     st.value ? `Status: ${st.options[st.selectedIndex].text}` : '',
     stageFilter ? `Stage: ${stageFilter}` : '',
+    ...[...countrySelection].map(countryLabel),
     ...CHECK_FILTERS.map(([id, t]) => $(id).checked ? t : '')
   ].filter(Boolean);
 }
@@ -577,11 +755,16 @@ function emptyMessage() {
 function clearFilters() {
   $('q').value = ''; $('f-account').value = ''; $('f-label').value = ''; $('f-status').value = '';
   CHECK_FILTERS.forEach(([id]) => $(id).checked = false);
+  countrySelection.clear(); renderCountryOptions();
   stageFilter = ''; page = 0; render();
 }
 function render() { renderFunnel(); fillStageSelect(); renderRows(); }
 renderColumnPicker(); renderHead();
-['q', 'f-account', 'f-label', 'f-status', 'f-replied', 'f-reply', 'f-us'].forEach(id => $(id).addEventListener('input', () => { page = 0; render(); }));
+$('q').addEventListener('input', () => {
+  if (listScope === 'all') { contactPage = 0; queueContactSearch(250); }
+  else { page = 0; render(); }
+});
+['f-account', 'f-label', 'f-status', 'f-replied', 'f-reply', 'f-us'].forEach(id => $(id).addEventListener('input', () => { page = 0; render(); }));
 
 /* ---------- Profile tab: all the data of the Kanbox member DTO, except the IDs and the sync fields ---------- */
 const ym = (y, m) => y ? (m ? `${y}-${String(m).padStart(2, '0')}` : String(y)) : '';
@@ -674,19 +857,77 @@ function formsSection(l) {
 }
 function tagsSection(l) {
   const assigned = l.personRecord?.tags || [];
-  if (!assigned.length) return '<div class="sec"><div class="h">TAGS (0)</div><p class="dim">No tags assigned to this person.</p></div>';
   const definitions = new Map(l.tagDefinitions.map(t => [t.tag, t]));
+  const available = directoryAvailable && l.personRecord
+    ? l.tagDefinitions.filter(t => t.scope === 'bain' && !assigned.includes(t.tag)) : [];
+  available.sort((a, b) => Number(b.tag === 'bain:lead') - Number(a.tag === 'bain:lead'));
+  const editor = available.length ? `<form class="tag-form" id="add-tag">
+    <select name="tag" aria-label="BAIN tag" required><option value="">Select a BAIN tag</option>${available.map(t =>
+      `<option value="${esc(t.tag)}">${esc(t.tag)}</option>`).join('')}</select>
+    <button class="btn primary" type="submit">Add BAIN tag</button></form>` : '';
   const tags = [...new Set(assigned)].sort((a, b) => {
     const x = definitions.get(a), y = definitions.get(b);
     return (x?.scope || '').localeCompare(y?.scope || '') || (y?.weight ?? -1) - (x?.weight ?? -1) || a.localeCompare(b);
   });
-  return `<div class="sec"><div class="h">TAGS (${tags.length})</div>${tags.map(tag => {
+  return `<div class="sec"><div class="h">TAGS (${tags.length})</div>${editor}
+    <p id="tag-save-status" role="status" hidden></p>
+    ${tags.length ? '' : '<p class="dim">No tags assigned to this person.</p>'}${tags.map(tag => {
     const def = definitions.get(tag);
     return `<article class="person-tag"><div class="person-tag-head"><span class="tag pen">${esc(tag)}</span>
       ${def ? `<span class="mono">Scope: ${esc(def.scope)}</span><span class="mono">Weight: ${esc(def.weight ?? 'None')}</span>`
         : '<span class="mono">No catalog definition</span>'}</div>
       <p>${esc(def?.description || 'This tag has no definition in the current catalog.')}</p></article>`;
   }).join('')}</div>`;
+}
+
+function showPersonHistory(card, message = '') {
+  const l = card.lead;
+  document.querySelector('.pane[data-pane="tags"]').innerHTML = tagsSection(l);
+  document.querySelector('.pane[data-pane="events"]').innerHTML = eventsSection(l);
+  document.querySelector('.tabs [data-tab="tags"]').textContent = `Tags (${new Set(l.personRecord?.tags || []).size})`;
+  document.querySelector('.tabs [data-tab="events"]').textContent = `Events (${l.personEvents.length})`;
+  const form = $('add-tag');
+  if (form) form.onsubmit = e => { e.preventDefault(); void saveBainTag(card, form); };
+  if (message) {
+    $('tag-save-status').hidden = false;
+    $('tag-save-status').textContent = message;
+  }
+  showTab(tab, false);
+}
+
+async function saveBainTag(card, form) {
+  const l = card.lead, version = authVersion, tag = form.elements.tag.value;
+  const wasBain = l.tagDefinitions.some(t => t.scope === 'bain' && l.personRecord.tags.includes(t.tag));
+  const button = form.querySelector('button'), status = $('tag-save-status');
+  button.disabled = true; status.hidden = false; status.textContent = 'Saving tag…';
+  try {
+    const {error} = await sb.rpc('add_bain_contact_tag', {p_person_id: l.personRecord.id, p_tag: tag});
+    if (error) throw dbError(error);
+  } catch (e) {
+    if (activeCard === card) status.textContent = `Could not save the tag. ${e.message}`;
+    button.disabled = false;
+    return;
+  }
+  if (version !== authVersion) return;
+  const message = wasBain ? 'BAIN tag saved.' : 'Added to BAIN leads.';
+  l.personRecord.tags = [...new Set([...l.personRecord.tags, tag])];
+  if (listScope === 'all') queueContactSearch();
+  l.history = null;
+  const [row, history] = await Promise.allSettled([
+    sb.from('crm_bain_leads').select(BAIN_COLUMNS).eq('person_id', l.personRecord.id).single(),
+    loadPersonHistory(l)
+  ]);
+  if (version !== authVersion) return;
+  if (row.status === 'fulfilled' && !row.value.error) {
+    const updated = toBainLead(row.value.data);
+    leads = [...leads.filter(lead => lead.id !== updated.id), updated].sort((a, b) => a.name.localeCompare(b.name));
+    buildFilters();
+    if (listScope === 'bain') { renderCountryOptions(); render(); }
+  }
+  if (activeCard === card) {
+    const refreshFailed = row.status === 'rejected' || row.value.error || history.status === 'rejected';
+    showPersonHistory(card, refreshFailed ? 'BAIN tag saved. Select Reload to update the CRM.' : message);
+  }
 }
 function eventTime(value) {
   const d = new Date(value);
@@ -748,24 +989,35 @@ function showTab(t, scroll = true) {
 // The card reads the conversation, the profile and the forms of the lead when you open it, one time.
 async function loadCard(l) {
   if (l.card) return l.card;
+  const version = authVersion;
   l.card = (async () => {
-    const [conv, member, forms] = await Promise.all([
-      l.accountId != null && l.plainId !== '' ? sb.from('crm_messages').select('created_at,text,from_lead,attachment_name,attachment_url')
-        .eq('account_id', l.accountId).eq('linkedin_plain_id', l.plainId).order('created_at') : Promise.resolve({data: [], error: null}),
+    const [member, forms] = await Promise.all([
       l.accountId != null && l.memberId != null ? sb.from('kanbox_members_raw').select('payload').eq('account_id', l.accountId).eq('member_id', l.memberId).single() : Promise.resolve({data: {payload: {lead: {}}}, error: null}),
-      l.plainId !== '' ? sb.from('crm_form_submissions').select('form,submission_id,submitted_at,matched_by,payload')
-        .eq('linkedin_plain_id', l.plainId).order('submitted_at') : Promise.resolve({data: [], error: null})
+      l.personId != null || l.plainId !== '' ? sb.from('crm_form_submissions').select('form,submission_id,submitted_at,matched_by,payload')
+        .eq(l.personId != null ? 'person_id' : 'linkedin_plain_id', l.personId ?? l.plainId).order('submitted_at') : Promise.resolve({data: [], error: null})
     ]);
-    for (const r of [conv, member, forms]) if (r.error) throw dbError(r.error);
-    l.conv = conv.data; l.member = member.data.payload; l.forms = forms.data;
+    for (const r of [member, forms]) if (r.error) throw dbError(r.error);
+    if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
+    const payload = member.data.payload;
+    const conversationIds = Array.isArray(payload.conversations_ids) ? payload.conversations_ids.map(c => c.id).filter(Boolean) : [];
+    let conv = {data: [], error: null};
+    if (l.accountId != null && (l.plainId !== '' || conversationIds.length)) {
+      let q = sb.from('crm_messages').select('created_at,text,from_lead,attachment_name,attachment_url').eq('account_id', l.accountId);
+      q = conversationIds.length ? q.in('conversation_id', conversationIds) : q.eq('linkedin_plain_id', l.plainId);
+      conv = await q.order('created_at');
+    }
+    if (conv.error) throw dbError(conv.error);
+    if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
+    l.conv = conv.data; l.member = payload; l.forms = forms.data;
   })();
   try { await l.card; } catch (e) { l.card = null; throw e; }
 }
 function openLead(id) {
-  const l = leads.find(x => x.id === id); if (!l) return;
+  const l = (listScope === 'all' ? contactRows : leads).find(x => x.id === id); if (!l) return;
+  const card = activeCard = {lead: l};
   current = id;
   const initials = l.name.split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase();
-  const tabs = [['conv', `Conversation (${l.messageCount})`], ['profile', 'Profile'], ['forms', 'Tally forms'], ['tags', 'Tags'], ['events', 'Events']];
+  const tabs = [['conv', l.messageCount == null ? 'Conversation' : `Conversation (${l.messageCount})`], ['profile', 'Profile'], ['forms', 'Tally forms'], ['tags', 'Tags'], ['events', 'Events']];
   const loading = '<div class="sec dim">Reading the database…</div>';
   $('detail').innerHTML = `
     <div class="top">
@@ -782,35 +1034,37 @@ function openLead(id) {
   document.querySelectorAll('.tabs [data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
   $('panel').classList.add('open');
   showTab(tab);
-  renderRows();
+  if (listScope === 'bain') renderRows();
   loadCard(l).then(() => {
-    if (current !== id) return;  // the user opened another lead
+    if (activeCard !== card) return;
     const pane = k => document.querySelector(`.pane[data-pane="${k}"]`);
     pane('conv').innerHTML = checkSection(l) + conversationSection(l);
     pane('profile').innerHTML = profileSection(l);
     pane('forms').innerHTML = formsSection(l);
+    if (l.messageCount == null) document.querySelector('.tabs [data-tab="conv"]').textContent = `Conversation (${l.conv.length})`;
     document.querySelector('.tabs [data-tab="forms"]').textContent = `Tally forms (${l.forms.length})`;
     showTab(tab);
   }).catch(e => {
-    if (current !== id) return;
+    if (activeCard !== card) return;
     document.querySelectorAll('.pane[data-pane="conv"],.pane[data-pane="profile"],.pane[data-pane="forms"]').forEach(p => p.innerHTML = `<div class="sec" style="color:#B00020">Not read: ${esc(e.message)}</div>`);
   });
-  const historyVersion = authVersion;
   loadPersonHistory(l).then(() => {
-    if (current !== id || historyVersion !== authVersion) return;
-    document.querySelector('.pane[data-pane="tags"]').innerHTML = tagsSection(l);
-    document.querySelector('.pane[data-pane="events"]').innerHTML = eventsSection(l);
-    document.querySelector('.tabs [data-tab="tags"]').textContent = `Tags (${new Set(l.personRecord?.tags || []).size})`;
-    document.querySelector('.tabs [data-tab="events"]').textContent = `Events (${l.personEvents.length})`;
-    showTab(tab, false);
+    if (activeCard === card) showPersonHistory(card);
   }).catch(e => {
-    if (current !== id || historyVersion !== authVersion) return;
+    if (activeCard !== card) return;
     for (const key of ['tags', 'events']) document.querySelector(`.pane[data-pane="${key}"]`).innerHTML =
       `<div class="sec" role="alert">Not read: ${esc(e.message)}</div>`;
   });
 }
-function closePanel() { $('panel').classList.remove('open'); current = null; renderRows(); }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closePanel(); });
+function closePanel() {
+  $('panel').classList.remove('open'); current = null; activeCard = null;
+  if (listScope === 'bain') renderRows();
+}
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if ($('country-filter').open) { $('country-filter').open = false; $('country-summary').focus(); }
+  else if (activeCard) closePanel();
+});
 
 sb.auth.onAuthStateChange((event, session) => {
   const version = ++authEvent;
