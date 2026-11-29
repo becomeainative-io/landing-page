@@ -1,0 +1,771 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<title>BAIN Leads CRM2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;700;800&family=IBM+Plex+Mono:wght@400;500&family=Caveat:wght@700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
+<style>
+/* CRM2: the same CRM as crm.html, but it reads the contacts database in Supabase, not the lead files.
+   The views that it reads are in db/crm-views.sql. At this time, CRM2 only reads. */
+:root{--paper:#fff;--desk:#F4F5F7;--ink:#111;--muted:#4A4E5A;--struck:#8A8F99;--rule:#DADDE3;--rule-strong:#B5B9C2;--pen:#1A4DFF;--marker:#F6E94A}
+*{box-sizing:border-box;border-radius:0}
+[hidden]{display:none!important}
+#auth{max-width:480px;margin:48px auto;border:1px solid var(--rule);padding:28px}
+#auth h2{margin:0 0 12px;font-size:28px}
+#auth form{display:grid;gap:10px}
+#auth label{display:grid;gap:4px}
+#auth-message{white-space:pre-wrap;color:var(--muted)}
+html,body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 "Schibsted Grotesk",system-ui,sans-serif}
+a{color:var(--pen)}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+button{font:inherit;cursor:pointer}
+.btn{border:1px solid var(--rule-strong);background:var(--paper);color:var(--ink);padding:7px 12px}
+.btn.primary{background:var(--marker);border-color:var(--marker);font-weight:700}
+.btn:focus-visible{outline:2px solid var(--pen);outline-offset:1px}
+header{border-bottom:1px solid var(--rule);padding:20px clamp(16px,4vw,48px);display:flex;flex-wrap:wrap;gap:12px 24px;align-items:baseline}
+header h1{margin:0;font-size:28px;font-weight:800;letter-spacing:-.03em}
+header h1 .hand{font-family:Caveat,cursive;color:var(--pen);font-weight:700;font-size:30px;display:inline-block;transform:rotate(-5deg);margin-left:6px}
+header .meta{color:var(--muted);font-size:12px}
+header .act{margin-left:auto;display:flex;gap:8px;align-items:center}
+.health{position:relative;margin-left:auto}
+.health>button{white-space:nowrap;font:12px "IBM Plex Mono",monospace}
+.health>button[data-failed=false]{border-color:#166534;background:#166534;color:#fff;font-weight:700}
+.health>button[data-failed=true]{border-color:#B91C1C;background:#B91C1C;color:#fff;font-weight:700}
+.health-popup{display:none;position:absolute;right:0;top:100%;padding-top:8px;width:min(440px,calc(100vw - 32px));z-index:20}
+.health:hover .health-popup,.health:focus-within .health-popup,.health.open .health-popup{display:block}
+.health-body{border:1px solid var(--rule-strong);background:var(--paper);padding:16px;max-height:70vh;overflow:auto}
+.health-body h2{margin:0 0 12px;font-size:17px}
+.health-row{padding:10px 0;border-top:1px solid var(--rule)}
+.health-row>div{display:flex;justify-content:space-between;gap:16px}
+.health-row p{margin:4px 0 0;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+header .act{margin-left:0}
+@media(max-width:640px){header .act{width:100%;flex-wrap:wrap}#user-email{margin-right:auto}.health{margin-left:auto}}
+main{padding:0 clamp(16px,4vw,48px) 48px}
+#start{max-width:480px;margin:48px auto;border:1px solid var(--rule);padding:28px}
+#start h2{margin:0 0 8px;font-size:28px;letter-spacing:-.03em}
+#start p{color:var(--muted);margin:0 0 16px}
+#start form{display:grid;gap:10px}
+#start .err{color:#B00020;margin-top:12px;white-space:pre-wrap}
+.funnel{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));border:1px solid var(--rule);margin:20px 0}
+.stage{padding:14px 16px;border:0;border-right:1px solid var(--rule);background:var(--paper);text-align:left;color:inherit}
+.stage:last-child{border-right:0}
+.stage .n{font-size:30px;font-weight:800;letter-spacing:-.04em;line-height:1.1}
+.stage .l{font-size:12px;color:var(--muted)}
+.stage .w{margin-top:8px;display:flex;flex-wrap:wrap;gap:4px}
+.stage.on{background:var(--desk);box-shadow:inset 0 -3px 0 var(--pen)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:center}
+input,select,textarea{font:inherit;border:1px solid var(--rule-strong);padding:7px 10px;background:var(--paper);color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--pen);outline-offset:-1px}
+.filters input[type=search]{flex:1 1 220px;min-width:0}
+.chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--rule-strong);padding:7px 10px;cursor:pointer;user-select:none}
+.chip input{margin:0}
+.count{color:var(--muted);font-size:12px;margin-left:auto}
+.pager{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px}
+.pager .btn:disabled{opacity:.4;cursor:default}
+.wrap{border:1px solid var(--rule);overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:1000px}
+.lead-cell{min-width:240px}
+.co{font-size:14px}
+.nowrap{white-space:nowrap}
+.cols .lbl{font:12px "IBM Plex Mono",monospace;color:var(--muted)}
+.cols .chip{padding:4px 8px;font-size:13px}
+.full{font-size:13px;white-space:pre-wrap;min-width:260px;max-width:420px;margin-top:4px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font:12px "IBM Plex Mono",monospace;color:var(--muted);font-weight:400;background:var(--desk);cursor:pointer;white-space:nowrap;position:sticky;top:0}
+th select{width:62px;margin-left:6px;padding:2px 4px;font:12px "IBM Plex Mono",monospace;cursor:pointer;text-overflow:ellipsis}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--desk)}
+tbody tr.sel{background:var(--desk);box-shadow:inset 3px 0 0 var(--pen)}
+.nm{font-weight:700}
+.sub{color:var(--muted);font-size:13px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.tag{font:12px "IBM Plex Mono",monospace;border:1px solid var(--rule);padding:1px 6px;white-space:nowrap;display:inline-block}
+.tag.pen{border-color:var(--pen);color:var(--pen)}
+.tag.mark{background:var(--marker);border-color:var(--marker);color:var(--ink)}
+.tag.stop{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.dim{color:var(--struck)}
+#panel{position:fixed;top:0;right:0;height:100%;width:min(max(70vw,580px),100%);background:var(--paper);border-left:1px solid var(--rule);overflow-y:auto;transform:translateX(100%);transition:transform .15s;z-index:10}
+#panel.open{transform:none}
+#panel .in{padding:0 28px 48px}
+.close{float:right}
+.top{position:sticky;top:0;z-index:1;background:var(--paper);padding-top:24px;border-bottom:1px solid var(--rule)}
+.tabs{display:flex;flex-wrap:wrap;gap:0;margin-top:4px}
+.tabs button{border:0;background:none;color:var(--muted);padding:8px 14px;font:13px "IBM Plex Mono",monospace;box-shadow:inset 0 -3px 0 transparent}
+.tabs button[aria-selected=true]{color:var(--ink);box-shadow:inset 0 -3px 0 var(--pen)}
+.tabs button:focus-visible{outline:2px solid var(--pen);outline-offset:-2px}
+.pane[hidden]{display:none}
+.bnum{font:12px "IBM Plex Mono",monospace;border:1px solid var(--ink);padding:0 4px;margin-right:6px;color:var(--ink)}
+.txt{white-space:pre-wrap;margin:8px 0 0;font-size:14px}
+.pos{margin:0;padding-left:18px}
+.pos li{margin-bottom:10px}
+.pos .d{font-size:13px;color:var(--muted);white-space:pre-wrap;margin-top:2px}
+.tags{display:flex;flex-wrap:wrap;gap:4px}
+.logo{width:32px;height:32px;object-fit:contain;border:1px solid var(--rule);vertical-align:middle;margin-right:8px}
+.who{display:flex;gap:14px;align-items:center;margin:4px 0 12px}
+.ava{width:56px;height:56px;flex:none;background:var(--desk);border:1px solid var(--rule);display:flex;align-items:center;justify-content:center;font-weight:800;overflow:hidden}
+.ava img{width:100%;height:100%;object-fit:cover}
+#panel h2{margin:0;font-size:24px;letter-spacing:-.03em}
+.sec{margin-top:22px}
+.sec>.h{font:12px "IBM Plex Mono",monospace;color:var(--muted);margin-bottom:8px;border-bottom:1px solid var(--rule);padding-bottom:4px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0}
+dt{color:var(--muted);font-size:13px}
+dd{margin:0}
+dl.qa{display:block}
+dl.qa dt{margin-top:12px}
+dl.qa dt:first-child{margin-top:0}
+dl.qa dd{margin-top:2px;white-space:pre-wrap}
+.msg{padding:10px 12px;margin:8px 0;border:1px solid var(--rule);white-space:pre-wrap;max-width:88%}
+.msg.me{margin-left:auto;background:var(--desk)}
+.msg .at{font:11px "IBM Plex Mono",monospace;color:var(--muted);margin-bottom:4px}
+.empty{padding:28px;color:var(--muted)}
+.ev td{padding:6px 10px;font-size:13px}
+.ev{min-width:0}
+@media (max-width:640px){#panel .in{padding:0 16px 40px}.top{padding-top:20px}.tabs button{padding:8px 10px}.stage .n{font-size:24px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>BAIN leads <span class="hand">CRM2</span></h1>
+  <div class="health" id="health">
+    <button class="btn" id="health-button" type="button" aria-controls="health-popup" aria-expanded="false" data-failed="true">Health: Failed</button>
+    <div class="health-popup" id="health-popup" role="region" aria-label="CRM health">
+      <div class="health-body"><h2>CRM health</h2><div id="health-checks"></div></div>
+    </div>
+  </div>
+  <div class="act" id="act" hidden>
+    <span id="user-email" class="meta mono"></span>
+    <button class="btn" id="reload">Reload</button>
+    <button class="btn" id="sign-out">Sign out</button>
+  </div>
+</header>
+<main>
+  <section id="auth">
+    <h2 id="auth-title">Sign in to the CRM</h2>
+    <form id="sign-in-form">
+      <label>Email<input id="email" type="email" autocomplete="username" required></label>
+      <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn primary" id="sign-in" type="submit">Sign in</button>
+      <button class="btn" id="reset-password" type="button">Reset password</button>
+    </form>
+    <form id="password-form" hidden>
+      <label>New password<input id="new-password" type="password" autocomplete="new-password" minlength="12" required></label>
+      <label>Repeat the password<input id="repeat-password" type="password" autocomplete="new-password" minlength="12" required></label>
+      <button class="btn primary" type="submit">Save password</button>
+    </form>
+    <p id="auth-message" role="status" aria-live="polite"></p>
+  </section>
+  <section id="start" hidden>
+    <h2>The database did not answer</h2>
+    <div class="err" id="err"></div>
+    <p style="margin-top:16px"><button class="btn primary" id="retry">Try again</button></p>
+  </section>
+  <section id="app" hidden>
+    <div class="funnel" id="funnel"></div>
+    <div class="filters">
+      <input type="search" id="q" placeholder="Search name, company, LinkedIn Plain ID, title, last messages">
+      <select id="f-account"><option value="">All accounts</option></select>
+      <select id="f-label"><option value="">All labels</option></select>
+      <select id="f-status" title="The status from the reply check (n8n bain lead reply check)">
+        <option value="">All statuses</option><option value="stop">Stop</option><option value="not-stop">Not stopped</option>
+        <option value="reply">Checked: reply</option><option value="none">No check</option>
+      </select>
+      <label class="chip"><input type="checkbox" id="f-replied"> Lead replied</label>
+      <label class="chip"><input type="checkbox" id="f-reply"> Lead wrote last</label>
+      <label class="chip"><input type="checkbox" id="f-us"> We wrote last</label>
+      <span class="count mono" id="count"></span>
+    </div>
+    <div class="filters cols" id="cols"></div>
+    <div class="wrap">
+      <table>
+        <thead><tr id="head"></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="pager" id="pager"></div>
+  </section>
+</main>
+<aside id="panel" aria-label="Lead details"><div class="in" id="detail"></div></aside>
+<script>
+/* Supabase Auth checks the password. crm-auth.sql limits database access to the CRM team.
+   This page contains only the publishable key. Never add a secret key or a password. */
+const SUPABASE_URL = 'https://onyuqlidaunqblhydmse.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_QriOJ8gggko8AcCH2c5AGQ_F7KyHtI_';
+const AUTH_STORAGE_KEY = 'sb-onyuqlidaunqblhydmse-auth-token';
+// Remove the session that an earlier CRM version saved. Keep other browser data.
+try { localStorage.removeItem(AUTH_STORAGE_KEY); } catch (e) {}
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {db: {schema: 'crm'}, auth: {storageKey: AUTH_STORAGE_KEY, persistSession: false, autoRefreshToken: true, detectSessionInUrl: true}});
+
+/* The CRM stages are the main blocks of the funnel map (../funnel-map.html), with the same numbers (Vadym, 28 Nov 2026).
+   The stage of a lead is the last block of this list that the lead got to. The events come from the view crm_funnel_events.
+   Stage 0 "Stop" (Vadym, 28 Nov 2026): the person has the tag stop from the n8n workflow "bain lead reply check" (view crm_lead_status).
+   A stopped lead is on stage 0, also when the lead got to other blocks before. */
+const STOP = 0;
+const FUNNEL = [[STOP, 'Stop'], [1, 'Connection request'], [3, 'Research form filled'], [5, 'Research results viewed'], [9, 'Quiz filled'],
+  [10, 'Personal plan viewed'], [12, 'Application form filled'], [15, 'Paid']];
+const STAGES = FUNNEL.map(([b]) => b);
+const STAGE_NAMES = Object.fromEntries(FUNNEL);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const day = s => (s || '').slice(0, 10);
+const time16 = s => (s || '').slice(0, 16).replace('T', ' ');
+const $ = id => document.getElementById(id);
+
+let leads = [], stageFilter = '', sortKey = 'last', sortDir = -1, current = null;
+let sessionUser = null, authVersion = 0, authEvent = 0, recovery = ['recovery', 'invite'].includes(new URLSearchParams(location.hash.slice(1)).get('type'));
+const healthChecks = new Map();
+function setHealth(name, ok, detail) {
+  healthChecks.set(name, {ok, detail});
+  renderHealth();
+}
+function renderHealth() {
+  const ok = healthChecks.size > 0 && [...healthChecks.values()].every(check => check.ok);
+  $('health-button').textContent = `Health: ${ok ? 'OK' : 'Failed'}`;
+  $('health-button').dataset.failed = String(!ok);
+  $('health-checks').innerHTML = [...healthChecks].map(([name, check]) =>
+    `<div class="health-row"><div><span>${esc(name)}</span><strong class="mono">${check.ok ? 'OK' : 'Failed'}</strong></div><p>${esc(check.detail)}</p></div>`).join('');
+}
+function resetHealth() {
+  healthChecks.clear();
+  for (const name of ['Account access', 'Database', 'Lead list', 'Reply checks', 'Kanbox sync', 'Tally sync'])
+    healthChecks.set(name, {ok: false, detail: 'Not checked. Sign in and reload the CRM.'});
+  renderHealth();
+}
+function syncHealth(source, label, runs, accounts) {
+  const expected = source === 'kanbox' ? accounts.map(a => ({id: a.id, label: a.person})) : [{id: null, label: 'Tally'}];
+  const results = expected.map(account => {
+    const records = runs.filter(r => r.source === source && (source !== 'kanbox' || r.account_id === account.id));
+    const last = records.find(r => r.status !== 'running');
+    const good = records.find(r => r.status === 'ok');
+    const age = good?.finished_at ? Date.now() - Date.parse(good.finished_at) : Infinity;
+    const ok = last?.status === 'ok' && age >= 0 && age <= 60 * 60 * 1000;
+    const detail = `${account.label}: ${last ? last.status : 'no completed sync'}. Last success: ${good?.finished_at ? time16(good.finished_at) + ' UTC' : 'none'}.${last?.error ? ' ' + last.error : ''}${records[0]?.status === 'running' ? ' A sync is running.' : ''}`;
+    return {ok, detail};
+  });
+  setHealth(label, expected.length > 0 && results.every(r => r.ok),
+    results.map(r => r.detail).join(' ') + ' A successful sync within 60 minutes is required.');
+}
+$('health-button').onclick = () => {
+  const open = $('health').classList.toggle('open');
+  $('health-button').setAttribute('aria-expanded', String(open));
+};
+document.addEventListener('click', e => {
+  if (!$('health').contains(e.target)) { $('health').classList.remove('open'); $('health-button').setAttribute('aria-expanded', 'false'); }
+});
+resetHealth();
+
+/* ---------- read the database ---------- */
+// The REST API gives at most 1000 rows in one answer, so the page reads in pages.
+async function readAll(view, select, order) {
+  const version = authVersion;
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
+    let q = sb.from(view).select(select).range(from, from + 999);
+    for (const o of order) q = q.order(o);
+    const {data, error} = await q;
+    if (error) throw dbError(error);
+    out.push(...data);
+    if (data.length < 1000) return out;
+  }
+}
+function dbError(e) {
+  if (e.code === 'PGRST106') return new Error('The schema crm is not in the REST API. In Supabase, open Project Settings, Data API, and add crm to "Exposed schemas".');
+  return new Error(e.message || String(e));
+}
+function toLead(r) {
+  const l = {
+    id: `${r.account_id}-${r.member_id}`, accountId: r.account_id, memberId: r.member_id,
+    name: r.name || '', headline: r.headline || '', job: r.job || '', company: r.company || '', location: r.location || '',
+    picture: r.picture || '', plainId: r.linkedin_plain_id ?? '',
+    linkedin: r.linkedin_public_id ? `https://www.linkedin.com/in/${r.linkedin_public_id}` : '', publicId: r.linkedin_public_id || '',
+    label: r.labels || '', account: r.account || String(r.account_id), invitation: r.invitation_message || '',
+    connected: r.connected_at || '', messageCount: r.messages, replied: r.replied,
+    last: r.last_at || '', leadLast: r.last_from_lead === true, usLast: r.last_from_lead === false,
+    leadMsg: r.lead_at ? {text: r.lead_text, at: r.lead_at} : null, leadAt: r.lead_at || '',
+    usMsg: r.us_at ? {text: r.us_text, at: r.us_at} : null, usAt: r.us_at || '',
+    events: (r.events || []).slice().sort((a, b) => a.occurred_at < b.occurred_at ? -1 : a.occurred_at > b.occurred_at ? 1 : 0)
+  };
+  // reached: block -> the time of the first event on this block.
+  l.reached = new Map();
+  for (const e of l.events) if (!l.reached.has(e.block)) l.reached.set(e.block, e.occurred_at);
+  l.stage = [...STAGES].reverse().find(b => b !== STOP && l.reached.has(b)) || 1;
+  l.stageAt = l.reached.get(l.stage) || '';
+  l.hay = [l.name, l.company, l.plainId, l.headline, l.job, l.location, r.lead_text, r.us_text].join(' ').toLowerCase();
+  return l;
+}
+async function loadAll() {
+  if (!sessionUser || recovery) return;
+  const version = authVersion;
+  for (const name of ['Database', 'Lead list', 'Reply checks', 'Kanbox sync', 'Tally sync']) setHealth(name, false, 'Check in progress.');
+  const t0 = performance.now();
+  const checkedRead = async (name, ...args) => {
+    try {
+      const data = await readAll(...args);
+      if (version === authVersion) setHealth(name, true, `${data.length} records read.`);
+      return data;
+    } catch (e) {
+      if (version === authVersion) setHealth(name, false, e.message);
+      throw e;
+    }
+  };
+  const [rows, runs, statuses, accounts] = await Promise.all([
+    checkedRead('Lead list', 'crm_leads', 'account_id,member_id,linkedin_plain_id,account,name,headline,job,company,location,picture,linkedin_public_id,labels,connected_at,invitation_message,messages,replied,last_at,last_from_lead,lead_text,lead_at,us_text,us_at,events', ['account_id', 'member_id']),
+    readAll('sync_runs', 'id,source,account_id,status,finished_at,error', ['id']),
+    checkedRead('Reply checks', 'crm_lead_status', 'account_id,member_id,linkedin_plain_id,tags,stopped,decision,reason,lead_words,checked_at,n8n_execution_id', ['account_id', 'member_id']),
+    readAll('kanbox_accounts', 'id,person', ['id'])
+  ]);
+  if (version !== authVersion) return;
+  setHealth('Database', true, `Read at ${new Date().toLocaleTimeString()} in ${Math.round(performance.now() - t0)} ms.`);
+  setHealth('Lead list', true, `${rows.length} leads read.`);
+  setHealth('Reply checks', true, `${statuses.length} status records read.`);
+  const recentRuns = runs.slice().reverse();
+  syncHealth('kanbox', 'Kanbox sync', recentRuns, accounts);
+  syncHealth('tally', 'Tally sync', recentRuns, accounts);
+  // The status of the reply check (db/reply-checks.sql). The tag stop is of the person, so it applies in the two accounts.
+  const statusOf = new Map(statuses.map(s => [`${s.account_id}-${s.member_id}`, s]));
+  const stoppedPeople = new Set(statuses.filter(s => s.stopped).map(s => String(s.linkedin_plain_id)));
+  leads = rows.map(r => {
+    const l = toLead(r), s = statusOf.get(l.id);
+    l.check = s && s.decision ? {decision: s.decision, reason: s.reason || '', words: s.lead_words || '', at: s.checked_at || ''} : null;
+    l.tags = s ? s.tags || [] : [];
+    l.stopped = stoppedPeople.has(String(l.plainId));
+    l.status = l.stopped ? 'stop' : l.check ? l.check.decision : '';
+    if (l.stopped) {
+      l.leadLast = false; l.hay += ' stop';  // a stopped lead does not wait for us
+      // Stage 0: the event of the stop is the check of n8n. A tag without a check (a manual tag) has no time.
+      const stopCheck = s && s.decision === 'stop' ? s : null;
+      const at = stopCheck ? stopCheck.checked_at : '';
+      l.events.push({block: STOP, move: null, occurred_at: at, external_source: stopCheck ? 'n8n_run' : 'people.tags',
+        external_id: stopCheck ? stopCheck.n8n_execution_id || '' : 'stop'});
+      l.reached.set(STOP, at);
+      l.stage = STOP; l.stageAt = at;
+    }
+    return l;
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  $('start').hidden = true; $('app').hidden = false; $('act').hidden = false;
+  buildFilters(); render();
+  if (current) openLead(current);
+}
+
+/* ---------- start ---------- */
+async function start() {
+  if (!sessionUser || recovery) return;
+  $('start').hidden = true;
+  const version = authVersion;
+  resetHealth();
+  setHealth('Account access', false, 'Check in progress.');
+  try {
+    const {data, error} = await sb.rpc('is_team');
+    if (version !== authVersion) return;
+    if (error) throw dbError(error);
+    if (!data) throw new Error('This account has no CRM access. Ask the administrator to add your user ID to the CRM team.');
+    setHealth('Account access', true, 'This account has CRM access.');
+    await loadAll();
+  }
+  catch (e) { if (version !== authVersion) return; setHealth(healthChecks.get('Account access').ok ? 'Database' : 'Account access', false, e.message); $('start').hidden = false; $('app').hidden = true; $('err').textContent = e.message; }
+}
+$('retry').onclick = start;
+$('reload').onclick = start;
+
+function clearCRM() {
+  authVersion++;
+  leads = []; current = null;
+  $('panel').classList.remove('open');
+  for (const id of ['detail', 'rows', 'funnel', 'count']) $(id).replaceChildren();
+  $('app').hidden = true; $('start').hidden = true;
+  resetHealth();
+}
+function applySession(session) {
+  const nextUser = session?.user || null;
+  const changed = sessionUser?.id !== nextUser?.id;
+  if (changed || !nextUser || recovery) clearCRM();
+  sessionUser = nextUser;
+  $('auth').hidden = !!nextUser && !recovery;
+  $('act').hidden = !nextUser;
+  $('reload').hidden = recovery;
+  $('user-email').textContent = nextUser?.email || '';
+  $('sign-in-form').hidden = recovery;
+  $('password-form').hidden = !recovery;
+  $('auth-title').textContent = recovery ? 'Set a new password' : 'Sign in to the CRM';
+  if (nextUser && changed && !recovery) void start();
+}
+$('sign-in-form').onsubmit = async e => {
+  e.preventDefault();
+  $('sign-in').disabled = true; $('auth-message').textContent = 'Signing in...';
+  try {
+    const {error} = await sb.auth.signInWithPassword({email: $('email').value.trim(), password: $('password').value});
+    if (error) throw error;
+    $('password').value = ''; $('auth-message').textContent = '';
+  } catch (e) { $('auth-message').textContent = e.message; }
+  finally { $('sign-in').disabled = false; }
+};
+$('sign-out').onclick = async () => {
+  const {error} = await sb.auth.signOut({scope: 'local'});
+  if (error) { alert(error.message); return; }
+  recovery = false; applySession(null);
+};
+$('reset-password').onclick = async () => {
+  if (!$('email').reportValidity() || !$('email').value) return;
+  $('reset-password').disabled = true;
+  try {
+    const {error} = await sb.auth.resetPasswordForEmail($('email').value.trim(), {redirectTo: location.origin + location.pathname});
+    if (error) throw error;
+    $('auth-message').textContent = 'If this account exists, you will receive a password reset email.';
+  } catch (e) { $('auth-message').textContent = e.message; }
+  finally { $('reset-password').disabled = false; }
+};
+$('password-form').onsubmit = async e => {
+  e.preventDefault();
+  if ($('new-password').value !== $('repeat-password').value) { $('auth-message').textContent = 'The passwords must match.'; return; }
+  const button = e.target.querySelector('button'); button.disabled = true;
+  try {
+    const {error} = await sb.auth.updateUser({password: $('new-password').value});
+    if (error) throw error;
+    $('new-password').value = ''; $('repeat-password').value = '';
+    recovery = false;
+    await sb.auth.signOut({scope: 'local'});
+    applySession(null); $('auth-message').textContent = 'Password saved. Sign in with your new password.';
+  } catch (e) { $('auth-message').textContent = e.message; }
+  finally { button.disabled = false; }
+};
+
+/* ---------- list ---------- */
+function buildFilters() {
+  const fill = (id, values, first) => {
+    const sel = $(id), keep = sel.value;
+    sel.innerHTML = `<option value="">${first}</option>` + [...new Set(values.filter(Boolean))].sort().map(v => `<option>${esc(v)}</option>`).join('');
+    sel.value = keep;
+  };
+  fill('f-account', leads.map(l => l.account), 'All accounts');
+  fill('f-label', leads.flatMap(l => l.label.split(', ')), 'All labels');
+}
+function filtered(ignoreStage) {
+  const q = $('q').value.trim().toLowerCase();
+  const a = $('f-account').value, lb = $('f-label').value, st = $('f-status').value;
+  const statusOk = l => !st || (st === 'stop' ? l.stopped : st === 'not-stop' ? !l.stopped : st === 'reply' ? l.status === 'reply' : !l.check);
+  return leads.filter(l =>
+    (ignoreStage || !stageFilter || String(l.stage) === stageFilter) && statusOk(l) &&
+    (!q || l.hay.includes(q)) && (!a || l.account === a) && (!lb || l.label.split(', ').includes(lb)) &&
+    (!$('f-replied').checked || l.replied) && (!$('f-reply').checked || l.leadLast) && (!$('f-us').checked || l.usLast));
+}
+function leadCell(l) {
+  if (!l.leadMsg) return '<span class="dim">no reply</span>';
+  return `<span class="mono">${day(l.leadAt)}</span>${l.leadLast ? ' <span class="tag mark">waits for us</span>' : ''}${l.stopped ? ' <span class="tag stop">stop</span>' : ''}<div class="full">${esc(l.leadMsg.text)}</div>`;
+}
+// The status of the reply check: stop (the person has the tag stop) or the last decision of the check.
+function statusCell(l) {
+  if (l.stopped) return `<span class="tag stop" title="${esc(l.check ? l.check.reason : 'The person has the tag stop')}">stop</span>`
+    + (l.check ? ` <span class="mono dim nowrap">${esc(day(l.check.at))}</span>` : '');
+  if (l.check) return `<span class="tag" title="${esc(l.check.reason)}">${esc(l.check.decision)}</span> <span class="mono dim nowrap">${esc(day(l.check.at))}</span>`;
+  return '<span class="dim">-</span>';
+}
+function usCell(l) {
+  if (!l.usMsg) return l.invitation ? `<span class="dim">connection note only</span><div class="full dim">${esc(l.invitation)}</div>` : '<span class="dim">no message</span>';
+  return `<span class="mono">${day(l.usAt)}</span>${l.usLast ? ' <span class="tag mark" title="We wrote last. We wait for an answer from the lead.">waits for lead</span>' : ''}<div class="full">${esc(l.usMsg.text)}</div>`;
+}
+function stageTag(l) {
+  return `<span class="nowrap"><span class="bnum">${l.stage}</span>${esc(STAGE_NAMES[l.stage])}</span>`
+    + (l.stageAt ? ` <span class="mono dim nowrap">${esc(day(l.stageAt))}</span>` : '');
+}
+
+/* ---------- configurable columns ---------- */
+const COLUMNS = [
+  {k: 'name', title: 'Lead', on: true, td: l => `<td class="lead-cell"><div class="nm">${esc(l.name)}</div>${l.company ? `<div class="co">${esc(l.company)}</div>` : ''}<div class="sub">${esc(l.headline)}</div></td>`},
+  {k: 'plainId', title: 'LinkedIn Plain ID', on: true, td: l => `<td class="mono nowrap">${l.plainId !== '' ? esc(l.plainId) : '<span class="dim">none</span>'}</td>`},
+  {k: 'account', title: 'Account', on: true, td: l => `<td>${esc(l.account)}</td>`},
+  {k: 'label', title: 'Label', on: false, td: l => `<td><span class="tag">${esc(l.label)}</span></td>`},
+  {k: 'connected', title: 'Connected', on: true, td: l => `<td class="mono nowrap">${l.connected ? esc(day(l.connected)) : '<span class="dim">-</span>'}</td>`},
+  {k: 'stage', title: 'Stage', on: true, td: l => `<td>${stageTag(l)}</td>`},
+  {k: 'status', title: 'Status', on: true, td: l => `<td>${statusCell(l)}</td>`},
+  {k: 'leadAt', title: 'Last from lead', on: true, td: l => `<td>${leadCell(l)}</td>`},
+  {k: 'usAt', title: 'Last from us', on: true, td: l => `<td>${usCell(l)}</td>`}
+];
+// The browser keeps only the columns that the user turned on or off. A new column uses its "on" value.
+const COLS_KEY = 'bain-crm2-column-choices';
+let choices = {};
+try { const s = JSON.parse(localStorage.getItem(COLS_KEY)); if (s && typeof s === 'object' && !Array.isArray(s)) choices = s; } catch (e) {}
+let shown = new Set(COLUMNS.filter(c => choices[c.k] ?? c.on).map(c => c.k));
+const visibleCols = () => COLUMNS.filter(c => shown.has(c.k));
+function renderColumnPicker() {
+  $('cols').innerHTML = '<span class="lbl">Columns:</span>' + COLUMNS.map(c =>
+    `<label class="chip"><input type="checkbox" data-col="${c.k}"${shown.has(c.k) ? ' checked' : ''}> ${esc(c.title)}</label>`).join('');
+  $('cols').querySelectorAll('[data-col]').forEach(cb => cb.onchange = () => {
+    cb.checked ? shown.add(cb.dataset.col) : shown.delete(cb.dataset.col);
+    choices[cb.dataset.col] = cb.checked;
+    try { localStorage.setItem(COLS_KEY, JSON.stringify(choices)); } catch (e) {}
+    renderHead(); renderRows();
+  });
+}
+function renderHead() {
+  $('head').innerHTML = visibleCols().map(c => `<th data-k="${c.k}">${esc(c.title)}${c.k === 'stage'
+    ? ' <select id="f-stage" title="Show only the leads in this stage"><option value="">All</option></select>' : ''}</th>`).join('');
+  $('head').querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
+    const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : (['last', 'leadAt', 'usAt'].includes(k) ? -1 : 1); sortKey = k; page = 0; renderRows();
+  });
+  const sel = $('f-stage');
+  if (sel) {
+    sel.onclick = e => e.stopPropagation();  // a click on the dropdown does not sort the column
+    sel.onchange = () => { stageFilter = sel.value; page = 0; render(); };
+    fillStageSelect();
+  }
+}
+function fillStageSelect() {
+  const sel = $('f-stage');
+  if (!sel) return;
+  sel.innerHTML = '<option value="">All</option>' + FUNNEL.map(([b, n]) => `<option value="${b}">${b} ${esc(n)}</option>`).join('');
+  sel.value = stageFilter;
+}
+/* The big number: the leads that are on this stage now. "got here": the leads with an event on this block,
+   and the part of the leads that got to the stage before. */
+function renderFunnel() {
+  const base = filtered(true);
+  let prev = null;
+  $('funnel').innerHTML = FUNNEL.map(([b, name]) => {
+    const ls = base.filter(l => l.stage === b);
+    const got = base.filter(l => l.reached.has(b)).length;
+    // Stop is not a step of the path, so it is not in the "% of stage before" chain.
+    const pct = b === STOP || prev === null ? '' : `, ${prev ? Math.round(got * 100 / prev) : 0}% of stage before`;
+    if (b !== STOP) prev = got;
+    const us = ls.filter(l => l.leadLast).length;  // yellow only when someone waits for us
+    return `<button class="stage${stageFilter === String(b) ? ' on' : ''}" data-s="${b}"><div class="n">${ls.length}</div>
+      <div class="l mono"><span class="bnum">${b}</span>${esc(name)}</div><div class="l mono">got here: ${got}${pct}</div>
+      <div class="w"><span class="tag${us ? ' mark' : ''}">${us} waits for us</span> <span class="tag">${ls.filter(l => l.usLast).length} waits for lead</span></div></button>`;
+  }).join('');
+  $('funnel').querySelectorAll('.stage').forEach(b => b.onclick = () => { stageFilter = stageFilter === b.dataset.s ? '' : b.dataset.s; page = 0; render(); });
+}
+/* ---------- pages of the table: 100 leads on each page ---------- */
+// A change of a filter, the stage or the sort shows page 1 again. Other changes (an approval, a save, an open card) keep the page.
+const PAGE_SIZE = 100;
+let page = 0;
+function pageOf(list) {
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  page = Math.min(page, pages - 1);
+  const from = page * PAGE_SIZE;
+  const btn = (p, t, off) => `<button class="btn" data-page="${p}"${off ? ' disabled' : ''}>${t}</button>`;
+  $('pager').innerHTML = list.length > PAGE_SIZE
+    ? btn(0, 'First', page === 0) + btn(page - 1, 'Previous', page === 0)
+      + `<span class="mono">Page ${page + 1} of ${pages}, leads ${from + 1}-${Math.min(from + PAGE_SIZE, list.length)} of ${list.length}</span>`
+      + btn(page + 1, 'Next', page >= pages - 1) + btn(pages - 1, 'Last', page >= pages - 1)
+    : '';
+  $('pager').querySelectorAll('[data-page]').forEach(b => b.onclick = () => {
+    page = +b.dataset.page; renderRows();
+    $('app').querySelector('.wrap').scrollIntoView({block: 'start'});
+  });
+  return list.slice(from, from + PAGE_SIZE);
+}
+function renderRows() {
+  const list = filtered(false).sort((x, y) => { const a = x[sortKey] ?? '', b = y[sortKey] ?? ''; return (a < b ? -1 : a > b ? 1 : 0) * sortDir; });
+  $('count').textContent = list.length + ' shown';
+  const cols = visibleCols();
+  $('rows').innerHTML = list.length ? pageOf(list).map(l => `
+    <tr data-d="${esc(l.id)}" class="${current === l.id ? 'sel' : ''}">${cols.map(c => c.td(l)).join('')}</tr>`).join('')
+    : `<tr><td colspan="${cols.length || 1}" class="empty">${emptyMessage()}</td></tr>`;
+  if (!list.length) {
+    $('pager').innerHTML = '';
+    const clear = $('clear-filters');
+    if (clear) clear.onclick = clearFilters;
+  }
+  $('rows').querySelectorAll('tr[data-d]').forEach(r => r.onclick = () => openLead(r.dataset.d));
+}
+/* When no lead matches, the message names each filter that is on, so that you know which filter hides the leads (Vadym, 28 Nov 2026). */
+const CHECK_FILTERS = [['f-replied', 'Lead replied'], ['f-reply', 'Lead wrote last'], ['f-us', 'We wrote last']];
+function activeFilters() {
+  const q = $('q').value.trim(), a = $('f-account').value, lb = $('f-label').value, st = $('f-status');
+  return [
+    q ? `Search "${q}"` : '',
+    a ? `Account: ${a}` : '',
+    lb ? `Label: ${lb}` : '',
+    st.value ? `Status: ${st.options[st.selectedIndex].text}` : '',
+    stageFilter ? `Stage: ${stageFilter} ${STAGE_NAMES[stageFilter]}` : '',
+    ...CHECK_FILTERS.map(([id, t]) => $(id).checked ? t : '')
+  ].filter(Boolean);
+}
+function emptyMessage() {
+  const on = activeFilters();
+  if (!on.length) return 'No leads match these filters.';
+  return `<b>Attention: no leads match these filters.</b> These filters are on: ${on.map(f => `<span class="tag mark">${esc(f)}</span>`).join(' ')}
+    <div style="margin-top:12px"><button class="btn" id="clear-filters">Clear all filters</button></div>`;
+}
+function clearFilters() {
+  $('q').value = ''; $('f-account').value = ''; $('f-label').value = ''; $('f-status').value = '';
+  CHECK_FILTERS.forEach(([id]) => $(id).checked = false);
+  stageFilter = ''; page = 0; render();
+}
+function render() { renderFunnel(); fillStageSelect(); renderRows(); }
+renderColumnPicker(); renderHead();
+['q', 'f-account', 'f-label', 'f-status', 'f-replied', 'f-reply', 'f-us'].forEach(id => $(id).addEventListener('input', () => { page = 0; render(); }));
+
+/* ---------- Profile tab: all the data of the Kanbox member DTO, except the IDs and the sync fields ---------- */
+const ym = (y, m) => y ? (m ? `${y}-${String(m).padStart(2, '0')}` : String(y)) : '';
+const dur = (y, m) => [y ? y + ' yr' : '', m ? m + ' mo' : ''].filter(Boolean).join(' ');
+// Only http and https links go in an href.
+const link = (u, t) => /^https?:\/\//i.test(u || '') ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t || u)}</a>` : esc(t || u || '');
+// The values are HTML. A row with an empty value does not show.
+const dl = rows => { const r = rows.filter(([, v]) => v !== '' && v != null); return r.length ? `<dl>${r.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>` : ''; };
+const sec = (h, body) => body ? `<div class="sec"><div class="h">${h}</div>${body}</div>` : '';
+const txt = s => s ? `<p class="txt">${esc(s)}</p>` : '';
+function profileSection(l) {
+  const m = l.member, p = m.lead || {};
+  const yes = v => v ? 'yes' : '';
+  const emails = [...new Set([p.email, p.email_enrich, m.email].filter(Boolean))];
+  const contacts = dl([
+    ['LinkedIn', l.linkedin ? link(l.linkedin, 'linkedin.com/in/' + p.linkedin_public_id) : ''],
+    ['Sales Navigator', p.salesnavigator_url ? link(p.salesnavigator_url, 'Open in Sales Navigator') : ''],
+    ['Email', emails.map(e => `<a href="mailto:${esc(e)}">${esc(e)}</a>`).join(', ')],
+    ['Phone', esc(p.phone)],
+    ['Twitter', p.twitter ? link(/^https?:/i.test(p.twitter) ? p.twitter : 'https://x.com/' + p.twitter, p.twitter) : ''],
+    ['Location', esc(p.location)], ['Country', esc(p.country)]]);
+  const job = dl([
+    ['Title', esc(p.job)], ['Company', esc(p.company)], ['Industry', esc(p.industry)],
+    ['Since', esc(ym(p.startyear_position, p.startmonth_position))],
+    ['In this role', esc(dur(p.year_position, p.month_position))],
+    ['At the company', esc(dur(p.year_company, p.month_company))],
+    ['Experience', p.years_of_experience != null ? esc(p.years_of_experience) + ' years' : '']]) + txt(p.job_description);
+  const positions = p.past_positions || [];
+  const exp = positions.length ? `<ul class="pos">${positions.map(x => `<li><b>${esc(x.title)}</b>, ${x.company_linkedin ? link(x.company_linkedin, x.company) : esc(x.company)}
+    <span class="mono dim">${esc(ym(x.start_year, x.start_month))} to ${x.is_current ? 'now' : esc(ym(x.end_year, x.end_month))}</span>
+    ${x.location ? `<div class="dim">${esc(x.location)}</div>` : ''}${x.description ? `<div class="d">${esc(x.description)}</div>` : ''}</li>`).join('')}</ul>` : '';
+  const schools = p.past_educations || [];
+  const edu = schools.length ? `<ul class="pos">${schools.map(x => `<li><b>${x.school_linkedin ? link(x.school_linkedin, x.school) : esc(x.school)}</b>
+    ${[x.degree, x.field_of_study].filter(Boolean).length ? `<div>${esc([x.degree, x.field_of_study].filter(Boolean).join(', '))}</div>` : ''}
+    <span class="mono dim">${esc(ym(x.start_year, x.start_month))}${x.end_year ? ' to ' + esc(ym(x.end_year, x.end_month)) : ''}</span></li>`).join('')}</ul>` : '';
+  const skills = (p.skills || []).length ? `<div class="tags">${p.skills.map(s => `<span class="tag">${esc(s)}</span>`).join('')}</div>` : '';
+  const company = dl([
+    ['Name', p.company_linkedin ? link(p.company_linkedin, p.company) : esc(p.company)],
+    ['Industry', esc(p.company_industry)], ['Type', esc(p.company_type)],
+    ['Employees', esc([p.company_employee_range, p.company_employee_count != null ? p.company_employee_count + ' on LinkedIn' : ''].filter(Boolean).join(', '))],
+    ['Location', esc(p.company_location)], ['Founded', esc(p.company_year_founded)],
+    ['Website', p.company_website ? link(p.company_website) : ''],
+    ['Specialties', esc((p.company_specialties || []).join(', '))]]) + txt(p.company_description);
+  const linkedin = dl([
+    ['Headline', esc(p.headline)], ['Connections', esc(p.connections)], ['Followers', esc(p.follower)],
+    ['Degree', esc(m.degree)], ['Spotlight', esc(m.spotlight)],
+    ['Open to work', yes(p.is_opentowork)], ['Premium', yes(p.is_premium)], ['Open profile', yes(p.is_open_profile)],
+    ['Public profile', yes(p.is_public_profile)],
+    ['Public ID', `<span class="mono">${esc(p.linkedin_public_id)}</span>`], ['Plain ID', `<span class="mono">${esc(l.plainId)}</span>`]]);
+  const kanbox = dl([
+    ['Account', esc(l.account)], ['Label', esc(l.label)], ['Kanbox step', esc(m.step_name)],
+    ['Invited', esc([day(m.invited_at), m.invitation_type ? m.invitation_type.toLowerCase() : ''].filter(Boolean).join(', '))],
+    ['Connected', esc(day(m.connected_at))], ['Starred', yes(m.is_starred)], ['Kanbox notes', m.notes_count ? esc(m.notes_count) : '']]) + txt(m.invitation_message);
+  const logo = /^https?:\/\//i.test(p.company_logo || '') ? `<img class="logo" src="${esc(p.company_logo)}" alt="" onerror="this.remove()">` : '';
+  return sec('CONTACTS', contacts) + sec('CURRENT JOB', job) + sec('SUMMARY', txt(p.summary))
+    + sec(`EXPERIENCE (${positions.length})`, exp) + sec(`EDUCATION (${schools.length})`, edu)
+    + sec('SKILLS', skills) + sec('LANGUAGES', esc((p.languages || []).join(', ')))
+    + sec(`${logo}COMPANY`, company) + sec('LINKEDIN', linkedin) + sec('KANBOX', kanbox);
+}
+
+/* ---------- the other tabs ---------- */
+// The reply check over the conversation: why we stop, or what the check decided.
+function checkSection(l) {
+  if (!l.stopped && !l.check) return '';
+  const c = l.check;
+  return `<div class="sec"><div class="h">REPLY CHECK${c ? ', ' + esc(time16(c.at)) + ' UTC' : ''}</div>
+    ${l.stopped ? '<span class="tag stop">stop</span> We do not write to this person again.' : `<span class="tag">${esc(c.decision)}</span>`}
+    ${c ? dl([['Reason', esc(c.reason)], ['Words of the lead', c.words ? esc(c.words) : '']]) : ''}</div>`;
+}
+function conversationSection(l) {
+  const ms = l.conv;
+  if (!ms.length) return `<div class="sec"><div class="h">CONVERSATION, 0 messages</div><div class="msg me"><div class="at">Connection request</div>${esc(l.invitation)}</div></div>`;
+  const first = esc(l.name.split(' ')[0]);
+  return `<div class="sec"><div class="h">CONVERSATION, ${ms.length} messages</div>${ms.map(m => `<div class="msg${m.from_lead ? '' : ' me'}">
+    <div class="at">${m.from_lead ? first : 'We'}, ${esc(time16(m.created_at))} UTC</div>${esc(m.text)}${m.attachment_url
+      ? `<div>${link(m.attachment_url, m.attachment_name || 'Attachment')}</div>` : ''}</div>`).join('')}</div>`;
+}
+// These fields of a submission are IDs, not answers. The section header shows them.
+const FORM_IDS = ['Submission ID', 'Respondent ID', 'Submitted at', 'linkedin-id', 'linkedin-id-auto'];
+function formsSection(l) {
+  if (!l.forms.length) return '<div class="sec"><div class="dim">The lead did not fill in a Tally form.</div></div>';
+  return l.forms.map(s => {
+    const p = s.payload || {};
+    // A question with several options also has one column for each option, for example "Q (Option)". Show only the column "Q".
+    const keys = Object.keys(p).filter(k => !FORM_IDS.includes(k) && p[k] !== '' && p[k] != null
+      && !(/^(.+) \((.+)\)$/.test(k) && Object.prototype.hasOwnProperty.call(p, k.replace(/ \((.+)\)$/, ''))));
+    return `<div class="sec"><div class="h">${esc(s.form.toUpperCase())} FORM, ${esc(time16(s.submitted_at))} UTC, ${esc(s.submission_id)}, matched by ${esc(s.matched_by)}</div>
+      <dl class="qa">${keys.map(k => `<dt>${esc(k)}</dt><dd>${esc(typeof p[k] === 'object' ? JSON.stringify(p[k]) : p[k])}</dd>`).join('')}</dl></div>`;
+  }).join('');
+}
+function funnelSection(l) {
+  const stages = FUNNEL.map(([b, n]) => `<li class="${l.reached.has(b) ? '' : 'dim'}"><span class="bnum">${b}</span>${esc(n)}
+    <span class="mono dim">${l.reached.has(b) ? esc(day(l.reached.get(b)) || 'yes') : b === STOP ? 'no' : 'not yet'}</span></li>`).join('');
+  const rows = l.events.map(e => `<tr${e.block === STOP ? ' style="font-weight:700"' : ''}><td><span class="bnum">${e.block}</span></td><td class="mono">${e.move ?? ''}</td>
+    <td class="mono nowrap">${esc(time16(e.occurred_at))}</td><td class="mono">${esc(e.external_source)}</td><td class="mono">${esc(e.external_id)}</td></tr>`).join('');
+  return `<div class="sec"><div class="h">FUNNEL STAGES, from the events of the lead</div><ul class="pos" style="list-style:none;padding:0">${stages}</ul></div>
+    <div class="sec"><div class="h">EVENTS (${l.events.length}), view crm_funnel_events</div><div class="wrap"><table class="ev" style="min-width:0">
+      <thead><tr><th>Block</th><th>Move</th><th>Time, UTC</th><th>Source</th><th>Source ID</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+}
+
+/* ---------- lead card ---------- */
+// The card keeps the selected tab when you open the next lead.
+let tab = 'conv';
+function showTab(t, scroll = true) {
+  tab = t;
+  document.querySelectorAll('.tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+  document.querySelectorAll('.pane').forEach(p => p.hidden = p.dataset.pane !== t);
+  // The conversation opens at its end: the last messages.
+  if (scroll) $('panel').scrollTop = t === 'conv' ? $('panel').scrollHeight : 0;
+}
+// The card reads the conversation, the profile and the forms of the lead when you open it, one time.
+async function loadCard(l) {
+  if (l.card) return l.card;
+  l.card = (async () => {
+    const [conv, member, forms] = await Promise.all([
+      sb.from('crm_messages').select('created_at,text,from_lead,attachment_name,attachment_url')
+        .eq('account_id', l.accountId).eq('linkedin_plain_id', l.plainId).order('created_at'),
+      sb.from('kanbox_members_raw').select('payload').eq('account_id', l.accountId).eq('member_id', l.memberId).single(),
+      sb.from('crm_form_submissions').select('form,submission_id,submitted_at,matched_by,payload')
+        .eq('linkedin_plain_id', l.plainId).order('submitted_at')
+    ]);
+    for (const r of [conv, member, forms]) if (r.error) throw dbError(r.error);
+    l.conv = conv.data; l.member = member.data.payload; l.forms = forms.data;
+  })();
+  try { await l.card; } catch (e) { l.card = null; throw e; }
+}
+function openLead(id) {
+  const l = leads.find(x => x.id === id); if (!l) return;
+  current = id;
+  const initials = l.name.split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase();
+  const tabs = [['conv', `Conversation (${l.messageCount})`], ['profile', 'Profile'], ['forms', 'Tally forms'], ['funnel', `Funnel (${l.events.length})`]];
+  const loading = '<div class="sec dim">Reading the database…</div>';
+  $('detail').innerHTML = `
+    <div class="top">
+      <button class="btn close" onclick="closePanel()">Close</button>
+      <div class="who"><div class="ava">${l.picture ? `<img src="${esc(l.picture)}" alt="" onerror="this.parentNode.textContent='${esc(initials)}'">` : esc(initials)}</div>
+        <div><h2>${esc(l.name)}</h2><div class="sub" style="-webkit-line-clamp:3">${esc(l.headline)}</div></div></div>
+      <div class="tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-tab="${k}">${esc(t)}</button>`).join('')}</div>
+    </div>
+    <div class="pane" data-pane="conv">${loading}</div>
+    <div class="pane" data-pane="profile">${loading}</div>
+    <div class="pane" data-pane="forms">${loading}</div>
+    <div class="pane" data-pane="funnel">${funnelSection(l)}</div>`;
+  document.querySelectorAll('.tabs [data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+  $('panel').classList.add('open');
+  showTab(tab);
+  renderRows();
+  loadCard(l).then(() => {
+    if (current !== id) return;  // the user opened another lead
+    const pane = k => document.querySelector(`.pane[data-pane="${k}"]`);
+    pane('conv').innerHTML = checkSection(l) + conversationSection(l);
+    pane('profile').innerHTML = profileSection(l);
+    pane('forms').innerHTML = formsSection(l);
+    document.querySelector('.tabs [data-tab="forms"]').textContent = `Tally forms (${l.forms.length})`;
+    showTab(tab);
+  }).catch(e => {
+    if (current !== id) return;
+    document.querySelectorAll('.pane:not([data-pane="funnel"])').forEach(p => p.innerHTML = `<div class="sec" style="color:#B00020">Not read: ${esc(e.message)}</div>`);
+  });
+}
+function closePanel() { $('panel').classList.remove('open'); current = null; renderRows(); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closePanel(); });
+
+sb.auth.onAuthStateChange((event, session) => {
+  const version = ++authEvent;
+  if (event === 'PASSWORD_RECOVERY') recovery = true;
+  if (event === 'SIGNED_OUT') { recovery = false; applySession(null); return; }
+  setTimeout(() => { if (version === authEvent) applySession(session); }, 0);
+});
+</script>
+</body>
+</html>
