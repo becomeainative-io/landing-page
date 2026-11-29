@@ -11,7 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
 <style>
 /* CRM2: the same CRM as crm.html, but it reads the contacts database in Supabase, not the lead files.
-   The views that it reads are in db/crm-views.sql. At this time, CRM2 only reads. */
+   The final lead view is in db/crm-bain-tag-view.sql. At this time, CRM2 only reads. */
 :root{--paper:#fff;--desk:#F4F5F7;--ink:#111;--muted:#4A4E5A;--struck:#8A8F99;--rule:#DADDE3;--rule-strong:#B5B9C2;--pen:#1A4DFF;--marker:#F6E94A}
 *{box-sizing:border-box;border-radius:0}
 [hidden]{display:none!important}
@@ -201,15 +201,16 @@ const AUTH_STORAGE_KEY = 'sb-onyuqlidaunqblhydmse-auth-token';
 try { localStorage.removeItem(AUTH_STORAGE_KEY); } catch (e) {}
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {db: {schema: 'crm'}, auth: {storageKey: AUTH_STORAGE_KEY, persistSession: false, autoRefreshToken: true, detectSessionInUrl: true}});
 
-/* The CRM stages are the main blocks of the funnel map (../funnel-map.html), with the same numbers (Vadym, 28 Nov 2026).
-   The stage of a lead is the last block of this list that the lead got to. The events come from the view crm_funnel_events.
-   Stage 0 "Stop" (Vadym, 28 Nov 2026): the person has the tag stop from the n8n workflow "bain lead reply check" (view crm_lead_status).
-   A stopped lead is on stage 0, also when the lead got to other blocks before. */
-const STOP = 0;
-const FUNNEL = [[STOP, 'Stop'], [1, 'Connection request'], [3, 'Research form filled'], [5, 'Research results viewed'], [9, 'Quiz filled'],
-  [10, 'Personal plan viewed'], [12, 'Application form filled'], [15, 'Paid']];
-const STAGES = FUNNEL.map(([b]) => b);
-const STAGE_NAMES = Object.fromEntries(FUNNEL);
+/* CRM membership and stage come from registered BAIN tags in crm_leads.
+   The database chooses the highest-weight assigned tag. */
+const STOP = 'bain:stop';
+let FUNNEL = [], STAGE_NAMES = {};
+function setBainStages(definitions) {
+  FUNNEL = definitions.filter(t => t.scope === 'bain' && t.weight != null)
+    .sort((a, b) => a.weight - b.weight || a.tag.localeCompare(b.tag)).map(t => [t.tag, t.tag]);
+  STAGE_NAMES = Object.fromEntries(FUNNEL);
+  if (stageFilter && !STAGE_NAMES[stageFilter]) stageFilter = '';
+}
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const day = s => (s || '').slice(0, 10);
 const time16 = s => (s || '').slice(0, 16).replace('T', ' ');
@@ -279,7 +280,7 @@ function dbError(e) {
 }
 function toLead(r) {
   const l = {
-    id: `${r.account_id}-${r.member_id}`, accountId: r.account_id, memberId: r.member_id,
+    id: r.person_id != null ? `person-${r.person_id}` : `${r.account_id}-${r.member_id}`, personId: r.person_id ?? null, accountId: r.account_id, memberId: r.member_id,
     name: r.name || '', headline: r.headline || '', job: r.job || '', company: r.company || '', location: r.location || '',
     picture: r.picture || '', plainId: r.linkedin_plain_id ?? '',
     linkedin: r.linkedin_public_id ? `https://www.linkedin.com/in/${r.linkedin_public_id}` : '', publicId: r.linkedin_public_id || '',
@@ -288,20 +289,16 @@ function toLead(r) {
     last: r.last_at || '', leadLast: r.last_from_lead === true, usLast: r.last_from_lead === false,
     leadMsg: r.lead_at ? {text: r.lead_text, at: r.lead_at} : null, leadAt: r.lead_at || '',
     usMsg: r.us_at ? {text: r.us_text, at: r.us_at} : null, usAt: r.us_at || '',
-    events: (r.events || []).slice().sort((a, b) => a.occurred_at < b.occurred_at ? -1 : a.occurred_at > b.occurred_at ? 1 : 0)
+    tags: r.tags || [], bainTags: r.bain_tags || [],
+    stage: r.stage_tag || '', stageWeight: r.stage_weight ?? -1, stageAt: r.stage_at || ''
   };
-  // reached: block -> the time of the first event on this block.
-  l.reached = new Map();
-  for (const e of l.events) if (!l.reached.has(e.block)) l.reached.set(e.block, e.occurred_at);
-  l.stage = [...STAGES].reverse().find(b => b !== STOP && l.reached.has(b)) || 1;
-  l.stageAt = l.reached.get(l.stage) || '';
-  l.hay = [l.name, l.company, l.plainId, l.headline, l.job, l.location, r.lead_text, r.us_text].join(' ').toLowerCase();
+  l.hay = [l.name, l.company, l.plainId, l.headline, l.job, l.location, ...l.tags, r.lead_text, r.us_text].join(' ').toLowerCase();
   return l;
 }
 async function loadAll() {
   if (!sessionUser || recovery) return;
   const version = authVersion;
-  for (const name of ['Database', 'Lead list', 'Reply checks', 'Kanbox sync', 'Tally sync']) setHealth(name, false, 'Check in progress.');
+  for (const name of ['Database', 'Lead list', 'Reply checks', 'Tag catalog', 'Kanbox sync', 'Tally sync']) setHealth(name, false, 'Check in progress.');
   const t0 = performance.now();
   const checkedRead = async (name, ...args) => {
     try {
@@ -313,11 +310,12 @@ async function loadAll() {
       throw e;
     }
   };
-  const [rows, runs, statuses, accounts] = await Promise.all([
-    checkedRead('Lead list', 'crm_leads', 'account_id,member_id,linkedin_plain_id,account,name,headline,job,company,location,picture,linkedin_public_id,labels,connected_at,invitation_message,messages,replied,last_at,last_from_lead,lead_text,lead_at,us_text,us_at,events', ['account_id', 'member_id']),
+  const [rows, runs, statuses, accounts, tagDefinitions] = await Promise.all([
+    checkedRead('Lead list', 'crm_leads', 'account_id,member_id,linkedin_plain_id,account,name,headline,job,company,location,picture,linkedin_public_id,labels,connected_at,invitation_message,messages,replied,last_at,last_from_lead,lead_text,lead_at,us_text,us_at,person_id,tags,bain_tags,stage_tag,stage_weight,stage_at', ['person_id']),
     readAll('sync_runs', 'id,source,account_id,status,finished_at,error', ['id']),
     checkedRead('Reply checks', 'crm_lead_status', 'account_id,member_id,linkedin_plain_id,tags,stopped,decision,reason,lead_words,checked_at,n8n_execution_id', ['account_id', 'member_id']),
-    readAll('kanbox_accounts', 'id,person', ['id'])
+    readAll('kanbox_accounts', 'id,person', ['id']),
+    checkedRead('Tag catalog', 'tags', 'tag,scope,weight,description', ['tag'])
   ]);
   if (version !== authVersion) return;
   setHealth('Database', true, `Read at ${new Date().toLocaleTimeString()} in ${Math.round(performance.now() - t0)} ms.`);
@@ -326,25 +324,15 @@ async function loadAll() {
   const recentRuns = runs.slice().reverse();
   syncHealth('kanbox', 'Kanbox sync', recentRuns, accounts);
   syncHealth('tally', 'Tally sync', recentRuns, accounts);
-  // The status of the reply check (db/reply-checks.sql). The tag stop is of the person, so it applies in the two accounts.
+  setBainStages(tagDefinitions);
+  // Reply checks are diagnostic information. The database tag view defines the stage.
   const statusOf = new Map(statuses.map(s => [`${s.account_id}-${s.member_id}`, s]));
-  const stoppedPeople = new Set(statuses.filter(s => s.stopped).map(s => String(s.linkedin_plain_id)));
   leads = rows.map(r => {
-    const l = toLead(r), s = statusOf.get(l.id);
+    const l = toLead(r), s = statusOf.get(`${l.accountId}-${l.memberId}`);
     l.check = s && s.decision ? {decision: s.decision, reason: s.reason || '', words: s.lead_words || '', at: s.checked_at || ''} : null;
-    l.tags = s ? s.tags || [] : [];
-    l.stopped = stoppedPeople.has(String(l.plainId));
+    l.stopped = l.tags.includes(STOP);
     l.status = l.stopped ? 'stop' : l.check ? l.check.decision : '';
-    if (l.stopped) {
-      l.leadLast = false; l.hay += ' stop';  // a stopped lead does not wait for us
-      // Stage 0: the event of the stop is the check of n8n. A tag without a check (a manual tag) has no time.
-      const stopCheck = s && s.decision === 'stop' ? s : null;
-      const at = stopCheck ? stopCheck.checked_at : '';
-      l.events.push({block: STOP, move: null, occurred_at: at, external_source: stopCheck ? 'n8n_run' : 'people.tags',
-        external_id: stopCheck ? stopCheck.n8n_execution_id || '' : 'stop'});
-      l.reached.set(STOP, at);
-      l.stage = STOP; l.stageAt = at;
-    }
+    if (l.stopped) { l.leadLast = false; l.hay += ' stop'; }
     return l;
   }).sort((a, b) => a.name.localeCompare(b.name));
   $('start').hidden = true; $('app').hidden = false; $('act').hidden = false;
@@ -469,7 +457,7 @@ function usCell(l) {
   return `<span class="mono">${day(l.usAt)}</span>${l.usLast ? ' <span class="tag mark" title="We wrote last. We wait for an answer from the lead.">waits for lead</span>' : ''}<div class="full">${esc(l.usMsg.text)}</div>`;
 }
 function stageTag(l) {
-  return `<span class="nowrap"><span class="bnum">${l.stage}</span>${esc(STAGE_NAMES[l.stage])}</span>`
+  return `<span class="tag${l.stage === STOP ? ' stop' : ' pen'}">${esc(l.stage || 'No weighted tag')}</span>`
     + (l.stageAt ? ` <span class="mono dim nowrap">${esc(day(l.stageAt))}</span>` : '');
 }
 
@@ -517,23 +505,18 @@ function renderHead() {
 function fillStageSelect() {
   const sel = $('f-stage');
   if (!sel) return;
-  sel.innerHTML = '<option value="">All</option>' + FUNNEL.map(([b, n]) => `<option value="${b}">${b} ${esc(n)}</option>`).join('');
+  sel.innerHTML = '<option value="">All</option>' + FUNNEL.map(([b, n]) => `<option value="${esc(b)}">${esc(n)}</option>`).join('');
   sel.value = stageFilter;
 }
-/* The big number: the leads that are on this stage now. "got here": the leads with an event on this block,
-   and the part of the leads that got to the stage before. */
+/* Independent tags are not sequential funnel events. Show current stage and assigned counts separately. */
 function renderFunnel() {
   const base = filtered(true);
-  let prev = null;
-  $('funnel').innerHTML = FUNNEL.map(([b, name]) => {
-    const ls = base.filter(l => l.stage === b);
-    const got = base.filter(l => l.reached.has(b)).length;
-    // Stop is not a step of the path, so it is not in the "% of stage before" chain.
-    const pct = b === STOP || prev === null ? '' : `, ${prev ? Math.round(got * 100 / prev) : 0}% of stage before`;
-    if (b !== STOP) prev = got;
-    const us = ls.filter(l => l.leadLast).length;  // yellow only when someone waits for us
-    return `<button class="stage${stageFilter === String(b) ? ' on' : ''}" data-s="${b}"><div class="n">${ls.length}</div>
-      <div class="l mono"><span class="bnum">${b}</span>${esc(name)}</div><div class="l mono">got here: ${got}${pct}</div>
+  $('funnel').innerHTML = FUNNEL.map(([tag, name]) => {
+    const ls = base.filter(l => l.stage === tag);
+    const assigned = base.filter(l => l.bainTags.includes(tag)).length;
+    const us = ls.filter(l => l.leadLast).length;
+    return `<button class="stage${stageFilter === tag ? ' on' : ''}" data-s="${esc(tag)}"><div class="n">${ls.length}</div>
+      <div class="l mono">${esc(name)}</div><div class="l mono">Has tag: ${assigned}</div>
       <div class="w"><span class="tag${us ? ' mark' : ''}">${us} waits for us</span> <span class="tag">${ls.filter(l => l.usLast).length} waits for lead</span></div></button>`;
   }).join('');
   $('funnel').querySelectorAll('.stage').forEach(b => b.onclick = () => { stageFilter = stageFilter === b.dataset.s ? '' : b.dataset.s; page = 0; render(); });
@@ -559,7 +542,7 @@ function pageOf(list) {
   return list.slice(from, from + PAGE_SIZE);
 }
 function renderRows() {
-  const list = filtered(false).sort((x, y) => { const a = x[sortKey] ?? '', b = y[sortKey] ?? ''; return (a < b ? -1 : a > b ? 1 : 0) * sortDir; });
+  const list = filtered(false).sort((x, y) => { const a = (sortKey === 'stage' ? x.stageWeight : x[sortKey]) ?? '', b = (sortKey === 'stage' ? y.stageWeight : y[sortKey]) ?? ''; return (a < b ? -1 : a > b ? 1 : 0) * sortDir; });
   $('count').textContent = list.length + ' shown';
   const cols = visibleCols();
   $('rows').innerHTML = list.length ? pageOf(list).map(l => `
@@ -581,13 +564,13 @@ function activeFilters() {
     a ? `Account: ${a}` : '',
     lb ? `Label: ${lb}` : '',
     st.value ? `Status: ${st.options[st.selectedIndex].text}` : '',
-    stageFilter ? `Stage: ${stageFilter} ${STAGE_NAMES[stageFilter]}` : '',
+    stageFilter ? `Stage: ${stageFilter}` : '',
     ...CHECK_FILTERS.map(([id, t]) => $(id).checked ? t : '')
   ].filter(Boolean);
 }
 function emptyMessage() {
   const on = activeFilters();
-  if (!on.length) return 'No leads match these filters.';
+  if (!on.length) return leads.length ? 'No leads match these filters.' : 'No people have a registered BAIN tag. Assign a BAIN tag to include a person in this CRM.';
   return `<b>Attention: no leads match these filters.</b> These filters are on: ${on.map(f => `<span class="tag mark">${esc(f)}</span>`).join(' ')}
     <div style="margin-top:12px"><button class="btn" id="clear-filters">Clear all filters</button></div>`;
 }
@@ -670,7 +653,7 @@ function checkSection(l) {
 }
 function conversationSection(l) {
   const ms = l.conv;
-  if (!ms.length) return `<div class="sec"><div class="h">CONVERSATION, 0 messages</div><div class="msg me"><div class="at">Connection request</div>${esc(l.invitation)}</div></div>`;
+  if (!ms.length) return l.invitation ? `<div class="sec"><div class="h">CONVERSATION, 0 messages</div><div class="msg me"><div class="at">Connection request</div>${esc(l.invitation)}</div></div>` : '<div class="sec dim">No LinkedIn messages recorded for this account.</div>';
   const first = esc(l.name.split(' ')[0]);
   return `<div class="sec"><div class="h">CONVERSATION, ${ms.length} messages</div>${ms.map(m => `<div class="msg${m.from_lead ? '' : ' me'}">
     <div class="at">${m.from_lead ? first : 'We'}, ${esc(time16(m.created_at))} UTC</div>${esc(m.text)}${m.attachment_url
@@ -739,7 +722,7 @@ async function loadPersonHistory(l) {
   const version = authVersion;
   l.history = (async () => {
     const [person, tags, types] = await Promise.all([
-      sb.from('people').select('id,tags').eq('linkedin_plain_id', l.plainId).limit(1),
+      sb.from('people').select('id,tags').eq(l.personId != null ? 'id' : 'linkedin_plain_id', l.personId ?? l.plainId).limit(1),
       readAll('tags', 'tag,scope,description,weight', ['tag']),
       readAll('event_types', 'type,description', ['type'])
     ]);
@@ -767,11 +750,11 @@ async function loadCard(l) {
   if (l.card) return l.card;
   l.card = (async () => {
     const [conv, member, forms] = await Promise.all([
-      sb.from('crm_messages').select('created_at,text,from_lead,attachment_name,attachment_url')
-        .eq('account_id', l.accountId).eq('linkedin_plain_id', l.plainId).order('created_at'),
-      sb.from('kanbox_members_raw').select('payload').eq('account_id', l.accountId).eq('member_id', l.memberId).single(),
-      sb.from('crm_form_submissions').select('form,submission_id,submitted_at,matched_by,payload')
-        .eq('linkedin_plain_id', l.plainId).order('submitted_at')
+      l.accountId != null && l.plainId !== '' ? sb.from('crm_messages').select('created_at,text,from_lead,attachment_name,attachment_url')
+        .eq('account_id', l.accountId).eq('linkedin_plain_id', l.plainId).order('created_at') : Promise.resolve({data: [], error: null}),
+      l.accountId != null && l.memberId != null ? sb.from('kanbox_members_raw').select('payload').eq('account_id', l.accountId).eq('member_id', l.memberId).single() : Promise.resolve({data: {payload: {lead: {}}}, error: null}),
+      l.plainId !== '' ? sb.from('crm_form_submissions').select('form,submission_id,submitted_at,matched_by,payload')
+        .eq('linkedin_plain_id', l.plainId).order('submitted_at') : Promise.resolve({data: [], error: null})
     ]);
     for (const r of [conv, member, forms]) if (r.error) throw dbError(r.error);
     l.conv = conv.data; l.member = member.data.payload; l.forms = forms.data;
