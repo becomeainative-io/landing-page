@@ -120,6 +120,7 @@ tbody tr.sel{background:var(--desk);box-shadow:inset 3px 0 0 var(--pen)}
 .act-btns{display:inline-flex;gap:6px;margin-top:6px}
 .act-err{color:#B00020;font-size:13px}
 .edit-form{margin-top:8px;text-align:left}
+#rows .edit-form{min-width:320px;cursor:auto}
 .edit-form textarea{width:100%;box-sizing:border-box;font-family:inherit;font-size:14px;line-height:1.5;padding:10px 12px;border:1px solid var(--rule-strong);background:var(--paper);color:var(--ink);resize:vertical}
 .logo{width:32px;height:32px;object-fit:contain;border:1px solid var(--rule);vertical-align:middle;margin-right:8px}
 .who{display:flex;gap:14px;align-items:center;margin:4px 0 12px}
@@ -669,8 +670,8 @@ function actionHead(a) {
 }
 /* ---------- approval of a send_message (crm.set_send_approval in next-actions.sql) ----------
    proposed gives the button Approve. approved gives the button Unapprove, which sets proposed again. */
-// inCard: the lead card also gets Edit (send_message) or Write message (human_review), crm.edit_message.
-function approvalButtons(a, inCard = false) {
+// Edit (send_message) and Write message (human_review) use crm.edit_message. They show in the table and in the card.
+function approvalButtons(a) {
   if (!a || !OPEN_ACTION.includes(a.status)) return '';
   const buttons = [];
   if (a.type === 'send_message') {
@@ -678,7 +679,7 @@ function approvalButtons(a, inCard = false) {
     buttons.push(`<button class="btn${on ? ' primary' : ''}" type="button" data-approve="${esc(a.id)}" data-to="${on ? 1 : 0}"
       title="${on ? 'Approve this message for sending' : 'Remove the approval. The action is proposed again.'}">${on ? 'Approve' : 'Unapprove'}</button>`);
   }
-  if (inCard && ['send_message', 'human_review'].includes(a.type)) {
+  if (['send_message', 'human_review'].includes(a.type)) {
     buttons.push(`<button class="btn" type="button" data-edit="${esc(a.id)}"
       title="Save a new text. The old action is canceled, and a new approved send_message is made.">${a.type === 'send_message' ? 'Edit' : 'Write message'}</button>`);
   }
@@ -693,9 +694,11 @@ document.addEventListener('click', e => {
   if (b.dataset.approve) void setApproval(Number(b.dataset.approve), b.dataset.to === '1', b);
   else openEditor(Number(b.dataset.edit), b);
 }, true);
-function cardAction(id) {
+// The action from the open card, else from the table.
+function findAction(id) {
   const l = activeCard?.lead;
-  return l ? (l.personActions || []).find(a => a.id === id) || (l.nextAction?.id === id ? l.nextAction : null) : null;
+  const inCard = l ? (l.personActions || []).find(a => a.id === id) || (l.nextAction?.id === id ? l.nextAction : null) : null;
+  return inCard || leads.find(x => x.nextAction?.id === id)?.nextAction || null;
 }
 function rerenderCard(card) {
   if (activeCard !== card) return;
@@ -703,20 +706,22 @@ function rerenderCard(card) {
   if (card.lead.personActions) showPersonHistory(card);
 }
 // The editor replaces the buttons. Cancel shows the buttons again and saves nothing.
+// In the table, a click in the editor does not open the card.
 function openEditor(id, button) {
-  const a = cardAction(id), card = activeCard;
+  const a = findAction(id), card = activeCard, inTable = !!button.closest('#rows');
   if (!a) return;
   const form = document.createElement('form');
   form.className = 'edit-form';
   form.innerHTML = `<textarea name="text" rows="8" required aria-label="Message">${esc(a.text || '')}</textarea>
     <div class="act-btns"><button class="btn primary" type="submit">Save and approve</button>
     <button class="btn" type="button" data-edit-cancel>Cancel</button></div>`;
+  form.onclick = e => e.stopPropagation();
   button.closest('.act-btns').replaceWith(form);
-  form.querySelector('[data-edit-cancel]').onclick = () => rerenderCard(card);
-  form.onsubmit = e => { e.preventDefault(); void saveEdit(a, form, card); };
+  form.querySelector('[data-edit-cancel]').onclick = () => inTable ? renderRows() : rerenderCard(card);
+  form.onsubmit = e => { e.preventDefault(); void saveEdit(a, form); };
   form.elements.text.focus();
 }
-async function saveEdit(a, form, card) {
+async function saveEdit(a, form) {
   const version = authVersion, button = form.querySelector('[type=submit]');
   button.disabled = true; button.textContent = 'Saving…';
   form.querySelector('.act-err')?.remove();
@@ -731,7 +736,9 @@ async function saveEdit(a, form, card) {
   nextActions.set(data.person_id, data);
   for (const l of leads) if (l.personId === data.person_id) { l.nextAction = data; l.nextDue = data.due_at; }
   renderRows();
-  const l = card.lead;
+  // Update the open card only when it shows the same person.
+  const card = activeCard, l = card?.lead;
+  if (!l || l.personId !== data.person_id) return;
   if (l.personActions) {
     for (const x of l.personActions) if (x.id === a.id) x.status = 'canceled';
     l.personActions = [data, ...l.personActions];
@@ -985,7 +992,7 @@ function nextActionSection(l) {
   return stop + `<div class="sec"><div class="h">NEXT ACTION #${esc(a.id)}, created ${esc(time16(a.created_at))} UTC by ${esc(a.created_by)}</div>
     ${actionHead(a)}${a.reason ? `<div class="reason">Reason: ${esc(a.reason)}</div>` : ''}
     ${a.text ? `<div class="msg me proposed"><div class="at">${a.status === 'approved' ? 'Approved message' : 'Proposed message'}</div>${esc(a.text)}</div>` : ''}
-    <div style="text-align:right">${approvalButtons(a, true)}</div></div>`;
+    <div style="text-align:right">${approvalButtons(a)}</div></div>`;
 }
 function renderConv(l) {
   const pane = document.querySelector('.pane[data-pane="conv"]');
@@ -1120,7 +1127,7 @@ function actionsSection(l) {
       ${a.reason ? `<div class="reason">Reason: ${esc(a.reason)}</div>` : ''}
       ${dl([[a.type === 'wait' ? 'Wait until' : 'Due from', esc(eventTime(a.due_at))], ['Created', esc(eventTime(a.created_at))],
         ['Created by', esc(a.created_by)]])}
-      ${a.text ? `<div class="msg me"><div class="at">Message</div>${esc(a.text)}</div>` : ''}${approvalButtons(a, true)}
+      ${a.text ? `<div class="msg me"><div class="at">Message</div>${esc(a.text)}</div>` : ''}${approvalButtons(a)}
       ${history.length ? `<details><summary>Status changes (${history.length})</summary><ul class="pos">${history.map(e =>
         `<li><span class="mono">${esc(eventTime(e.occurred_at))}</span> ${esc(e.data?.from)} to ${esc(e.data?.to)}, ${esc(e.actor)}${
           e.data?.reason ? `<div class="d">${esc(e.data.reason)}</div>` : ''}</li>`).join('')}</ul></details>` : ''}</article>`;
