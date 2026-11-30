@@ -114,6 +114,13 @@ tbody tr.sel{background:var(--desk);box-shadow:inset 3px 0 0 var(--pen)}
 .pos li{margin-bottom:10px}
 .pos .d{font-size:13px;color:var(--muted);white-space:pre-wrap;margin-top:2px}
 .tags{display:flex;flex-wrap:wrap;gap:4px}
+.tags.stack{flex-direction:column;align-items:flex-start}
+.reason{font-size:13px;color:var(--muted);margin:6px 0;white-space:pre-wrap;max-width:420px}
+.msg.proposed{border-style:dashed}
+.act-btns{display:inline-flex;gap:6px;margin-top:6px}
+.act-err{color:#B00020;font-size:13px}
+.edit-form{margin-top:8px;text-align:left}
+.edit-form textarea{width:100%;box-sizing:border-box;font-family:inherit;font-size:14px;line-height:1.5;padding:10px 12px;border:1px solid var(--rule-strong);background:var(--paper);color:var(--ink);resize:vertical}
 .logo{width:32px;height:32px;object-fit:contain;border:1px solid var(--rule);vertical-align:middle;margin-right:8px}
 .who{display:flex;gap:14px;align-items:center;margin:4px 0 12px}
 .ava{width:56px;height:56px;flex:none;background:var(--desk);border:1px solid var(--rule);display:flex;align-items:center;justify-content:center;font-weight:800;overflow:hidden}
@@ -192,9 +199,8 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
       </details>
       <select id="f-account"><option value="">All accounts</option></select>
       <select id="f-label"><option value="">All labels</option></select>
-      <select id="f-status" title="The status from the reply check (n8n bain lead reply check)">
+      <select id="f-status" title="Show the leads with or without the tag bain:stop">
         <option value="">All statuses</option><option value="stop">Stop</option><option value="not-stop">Not stopped</option>
-        <option value="reply">Checked: reply</option><option value="none">No check</option>
       </select>
       <label class="chip" id="replied-filter"><input type="checkbox" id="f-replied"> Lead replied</label>
       <label class="chip" id="reply-filter"><input type="checkbox" id="f-reply"> Lead wrote last</label>
@@ -222,16 +228,29 @@ const AUTH_STORAGE_KEY = 'sb-onyuqlidaunqblhydmse-auth-token';
 try { localStorage.removeItem(AUTH_STORAGE_KEY); } catch (e) {}
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {db: {schema: 'crm'}, auth: {storageKey: AUTH_STORAGE_KEY, persistSession: false, autoRefreshToken: true, detectSessionInUrl: true}});
 
-/* CRM membership and stage come from registered BAIN tags in crm_leads.
-   The database chooses the highest-weight assigned tag. */
+/* CRM membership comes from registered BAIN tags in crm_leads. There are no stages: the Tags column
+   shows all tags of the lead, the tag with the highest weight first (Vadym, 30 Nov 2026). */
 const STOP = 'bain:stop';
-let FUNNEL = [], STAGE_NAMES = {};
+let FUNNEL = [], STAGE_NAMES = {}, TAG_WEIGHT = new Map();
 function setBainStages(definitions) {
   FUNNEL = definitions.filter(t => t.scope === 'bain' && t.weight != null)
     .sort((a, b) => a.weight - b.weight || a.tag.localeCompare(b.tag)).map(t => [t.tag, t.tag]);
   STAGE_NAMES = Object.fromEntries(FUNNEL);
+  TAG_WEIGHT = new Map(definitions.filter(t => t.weight != null).map(t => [t.tag, t.weight]));
   if (stageFilter && !STAGE_NAMES[stageFilter]) stageFilter = '';
 }
+// A tag without a weight goes after the tags with a weight.
+const tagRank = tag => TAG_WEIGHT.get(tag) ?? -Infinity;
+const sortedTags = tags => [...new Set(tags)].sort((a, b) => (tagRank(b) - tagRank(a)) || a.localeCompare(b));
+/* crm.next_actions (next-actions.sql): each person has at most one open action.
+   Statuses: proposed and approved are open. done, canceled and failed are closed. */
+const OPEN_ACTION = ['proposed', 'approved'];
+// The dropdown of the Next Action column: a type, or a type and a status ("send_message:proposed").
+const ACTION_FILTERS = [['send_message:proposed', 'Send message, proposed'], ['send_message:approved', 'Send message, approved'],
+  ['send_message', 'Send message, all'], ['wait', 'Wait'], ['human_review', 'Human review'], ['none', 'No action']];
+const ACTION_NAMES = {send_message: 'Send message', wait: 'Wait', human_review: 'Human review'};
+const ACTION_COLUMNS = 'id,person_id,type,status,due_at,text,reason,created_by,created_at';
+let nextActions = new Map(), actionFilter = '';  // actionFilter: '', a type of ACTION_NAMES, or 'none'
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const day = s => (s || '').slice(0, 10);
 const time16 = s => (s || '').slice(0, 16).replace('T', ' ');
@@ -263,7 +282,7 @@ function renderHealth() {
 }
 function resetHealth() {
   healthChecks.clear();
-  for (const name of ['Account access', 'Database', 'Lead list', 'Reply checks', 'Kanbox sync', 'Tally sync'])
+  for (const name of ['Account access', 'Database', 'Lead list', 'Reply checks', 'Next actions', 'Kanbox sync', 'Tally sync'])
     healthChecks.set(name, {ok: false, detail: 'Not checked. Sign in and reload the CRM.'});
   renderHealth();
 }
@@ -331,13 +350,15 @@ function toBainLead(r) {
   l.check = s?.decision ? {decision: s.decision, reason: s.reason || '', words: s.lead_words || '', at: s.checked_at || ''} : null;
   l.stopped = l.tags.includes(STOP);
   l.status = l.stopped ? 'stop' : l.check?.decision || '';
+  l.nextAction = l.personId != null ? nextActions.get(l.personId) || null : null;
+  l.nextDue = l.nextAction?.due_at || '';
   if (l.stopped) { l.leadLast = false; l.hay += ' stop'; }
   return l;
 }
 async function loadAll() {
   if (!sessionUser || recovery) return;
   const version = authVersion;
-  for (const name of ['Database', 'Lead list', 'Reply checks', 'Tag catalog', 'Kanbox sync', 'Tally sync']) setHealth(name, false, 'Check in progress.');
+  for (const name of ['Database', 'Lead list', 'Reply checks', 'Next actions', 'Tag catalog', 'Kanbox sync', 'Tally sync']) setHealth(name, false, 'Check in progress.');
   const t0 = performance.now();
   const checkedRead = async (name, ...args) => {
     try {
@@ -350,7 +371,7 @@ async function loadAll() {
     }
   };
   let hasDirectory = true;
-  const [rows, runs, statuses, accounts, tagDefinitions] = await Promise.all([
+  const [rows, runs, statuses, accounts, tagDefinitions, actions] = await Promise.all([
     checkedRead('Lead list', 'crm_bain_leads', BAIN_COLUMNS, ['person_id']).catch(e => {
       if (e.code !== 'PGRST205' && e.code !== '42P01') throw e;
       hasDirectory = false;
@@ -359,7 +380,9 @@ async function loadAll() {
     readAll('sync_runs', 'id,source,account_id,status,finished_at,error', ['id']),
     checkedRead('Reply checks', 'crm_lead_status', 'account_id,member_id,linkedin_plain_id,tags,stopped,decision,reason,lead_words,checked_at,n8n_execution_id', ['account_id', 'member_id']),
     readAll('kanbox_accounts', 'id,person', ['id']),
-    checkedRead('Tag catalog', 'tags', 'tag,scope,weight,description', ['tag'])
+    checkedRead('Tag catalog', 'tags', 'tag,scope,weight,description', ['tag']),
+    // If crm.next_actions is not readable, the Health panel shows it and the rest of the CRM works.
+    checkedRead('Next actions', 'next_actions', ACTION_COLUMNS, ['id']).catch(() => [])
   ]);
   if (version !== authVersion) return;
   setHealth('Database', true, `Read at ${new Date().toLocaleTimeString()} in ${Math.round(performance.now() - t0)} ms.`);
@@ -371,6 +394,7 @@ async function loadAll() {
   setBainStages(tagDefinitions);
   // Reply checks are diagnostic information. The database tag view defines the stage.
   replyStatus = new Map(statuses.map(s => [`${s.account_id}-${s.member_id}`, s]));
+  nextActions = new Map(actions.filter(a => OPEN_ACTION.includes(a.status)).map(a => [a.person_id, a]));
   leads = rows.map(toBainLead).sort((a, b) => a.name.localeCompare(b.name));
   directoryAvailable = hasDirectory;
   $('list-scope').hidden = !hasDirectory;
@@ -605,9 +629,13 @@ function queueContactSearch(delay = 0) {
 function filtered(ignoreStage) {
   const q = searchText().toLowerCase();
   const a = $('f-account').value, lb = $('f-label').value, st = $('f-status').value;
-  const statusOk = l => !st || (st === 'stop' ? l.stopped : st === 'not-stop' ? !l.stopped : st === 'reply' ? l.status === 'reply' : !l.check);
+  const statusOk = l => !st || (st === 'stop' ? l.stopped : !l.stopped);
+  const [fType, fStatus] = actionFilter.split(':');
+  const actionOk = l => !actionFilter || (actionFilter === 'none' ? !l.nextAction
+    : l.nextAction?.type === fType && (!fStatus || l.nextAction.status === fStatus));
   return leads.filter(l =>
-    (ignoreStage || !stageFilter || String(l.stage) === stageFilter) && statusOk(l) &&
+    (ignoreStage || !stageFilter || l.tags.includes(stageFilter)) && statusOk(l) &&
+    actionOk(l) &&
     (!countrySelection.size || countrySelection.has(l.country)) &&
     (!q || l.hay.includes(q)) && (!a || l.account === a) && (!lb || l.label.split(', ').includes(lb)) &&
     (!$('f-replied').checked || l.replied) && (!$('f-reply').checked || l.leadLast) && (!$('f-us').checked || l.usLast));
@@ -616,20 +644,128 @@ function leadCell(l) {
   if (!l.leadMsg) return '<span class="dim">no reply</span>';
   return `<span class="mono">${day(l.leadAt)}</span>${l.leadLast ? ' <span class="tag mark">waits for us</span>' : ''}${l.stopped ? ' <span class="tag stop">stop</span>' : ''}<div class="full">${esc(l.leadMsg.text)}</div>`;
 }
-// The status of the reply check: stop (the person has the tag stop) or the last decision of the check.
-function statusCell(l) {
-  if (l.stopped) return `<span class="tag stop" title="${esc(l.check ? l.check.reason : 'The person has the tag stop')}">stop</span>`
-    + (l.check ? ` <span class="mono dim nowrap">${esc(day(l.check.at))}</span>` : '');
-  if (l.check) return `<span class="tag" title="${esc(l.check.reason)}">${esc(l.check.decision)}</span> <span class="mono dim nowrap">${esc(day(l.check.at))}</span>`;
-  return '<span class="dim">-</span>';
-}
 function usCell(l) {
   if (!l.usMsg) return l.invitation ? `<span class="dim">connection note only</span><div class="full dim">${esc(l.invitation)}</div>` : '<span class="dim">no message</span>';
   return `<span class="mono">${day(l.usAt)}</span>${l.usLast ? ' <span class="tag mark" title="We wrote last. We wait for an answer from the lead.">waits for lead</span>' : ''}<div class="full">${esc(l.usMsg.text)}</div>`;
 }
-function stageTag(l) {
-  return `<span class="tag${l.stage === STOP ? ' stop' : ' pen'}">${esc(l.stage || 'No weighted tag')}</span>`
-    + (l.stageAt ? ` <span class="mono dim nowrap">${esc(day(l.stageAt))}</span>` : '');
+// All tags of the lead, one under the other. The tag with the highest weight is at the top.
+function tagsCell(l) {
+  const tags = sortedTags(l.tags);
+  if (!tags.length) return '<span class="dim">no tags</span>';
+  return `<div class="tags stack">${tags.map(t => `<span class="tag${t === STOP || t === 'stop' ? ' stop' : ' pen'}"
+    title="Weight: ${esc(TAG_WEIGHT.get(t) ?? 'none')}">${esc(t)}</span>`).join('')}</div>`;
+}
+// The open action of the person in crm.next_actions: type, status, date, reason, message and the approval button.
+function nextActionCell(l) {
+  const a = l.nextAction;
+  if (!a) return `<span class="dim">${l.stopped ? 'none (stop)' : 'none'}</span>`;
+  return `${actionHead(a)}${a.reason ? `<div class="reason">Reason: ${esc(a.reason)}</div>` : ''}${
+    a.text ? `<div class="full">${esc(a.text)}</div>` : ''}${approvalButtons(a)}`;
+}
+function actionHead(a) {
+  return `<span class="tag pen">${esc(ACTION_NAMES[a.type] || a.type)}</span>
+    <span class="tag${a.status === 'approved' ? ' mark' : ''}">${esc(a.status)}</span>
+    <span class="mono dim nowrap">${a.type === 'wait' ? 'until' : 'from'} ${esc(day(a.due_at))}</span>`;
+}
+/* ---------- approval of a send_message (crm.set_send_approval in next-actions.sql) ----------
+   proposed gives the button Approve. approved gives the button Unapprove, which sets proposed again. */
+// inCard: the lead card also gets Edit (send_message) or Write message (human_review), crm.edit_message.
+function approvalButtons(a, inCard = false) {
+  if (!a || !OPEN_ACTION.includes(a.status)) return '';
+  const buttons = [];
+  if (a.type === 'send_message') {
+    const on = a.status === 'proposed';
+    buttons.push(`<button class="btn${on ? ' primary' : ''}" type="button" data-approve="${esc(a.id)}" data-to="${on ? 1 : 0}"
+      title="${on ? 'Approve this message for sending' : 'Remove the approval. The action is proposed again.'}">${on ? 'Approve' : 'Unapprove'}</button>`);
+  }
+  if (inCard && ['send_message', 'human_review'].includes(a.type)) {
+    buttons.push(`<button class="btn" type="button" data-edit="${esc(a.id)}"
+      title="Save a new text. The old action is canceled, and a new approved send_message is made.">${a.type === 'send_message' ? 'Edit' : 'Write message'}</button>`);
+  }
+  return buttons.length ? `<div class="act-btns">${buttons.join('')}</div>` : '';
+}
+// One listener for all approval and edit buttons: in the table, in the conversation and in the Actions tab.
+// The capture phase stops the click before the table row opens the card.
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-approve],[data-edit]');
+  if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  if (b.dataset.approve) void setApproval(Number(b.dataset.approve), b.dataset.to === '1', b);
+  else openEditor(Number(b.dataset.edit), b);
+}, true);
+function cardAction(id) {
+  const l = activeCard?.lead;
+  return l ? (l.personActions || []).find(a => a.id === id) || (l.nextAction?.id === id ? l.nextAction : null) : null;
+}
+function rerenderCard(card) {
+  if (activeCard !== card) return;
+  renderConv(card.lead);
+  if (card.lead.personActions) showPersonHistory(card);
+}
+// The editor replaces the buttons. Cancel shows the buttons again and saves nothing.
+function openEditor(id, button) {
+  const a = cardAction(id), card = activeCard;
+  if (!a) return;
+  const form = document.createElement('form');
+  form.className = 'edit-form';
+  form.innerHTML = `<textarea name="text" rows="8" required aria-label="Message">${esc(a.text || '')}</textarea>
+    <div class="act-btns"><button class="btn primary" type="submit">Save and approve</button>
+    <button class="btn" type="button" data-edit-cancel>Cancel</button></div>`;
+  button.closest('.act-btns').replaceWith(form);
+  form.querySelector('[data-edit-cancel]').onclick = () => rerenderCard(card);
+  form.onsubmit = e => { e.preventDefault(); void saveEdit(a, form, card); };
+  form.elements.text.focus();
+}
+async function saveEdit(a, form, card) {
+  const version = authVersion, button = form.querySelector('[type=submit]');
+  button.disabled = true; button.textContent = 'Saving…';
+  form.querySelector('.act-err')?.remove();
+  const {data, error} = await sb.rpc('edit_message', {p_action_id: a.id, p_text: form.elements.text.value});
+  if (version !== authVersion) return;
+  if (error) {
+    button.disabled = false; button.textContent = 'Save and approve';
+    button.parentNode.insertAdjacentHTML('beforeend', `<span class="act-err">Not saved: ${esc(dbError(error).message)}</span>`);
+    return;
+  }
+  // The old action is canceled. The new approved action is the next action of the person.
+  nextActions.set(data.person_id, data);
+  for (const l of leads) if (l.personId === data.person_id) { l.nextAction = data; l.nextDue = data.due_at; }
+  renderRows();
+  const l = card.lead;
+  if (l.personActions) {
+    for (const x of l.personActions) if (x.id === a.id) x.status = 'canceled';
+    l.personActions = [data, ...l.personActions];
+  }
+  l.nextAction = data;
+  rerenderCard(card);
+  // Read the history again: the edit wrote new events.
+  l.history = null;
+  loadPersonHistory(l).then(() => { if (activeCard === card) showPersonHistory(card); }).catch(() => {});
+}
+async function setApproval(id, approve, button) {
+  const version = authVersion, label = button.textContent;
+  button.disabled = true; button.textContent = 'Saving…';
+  button.parentNode.querySelector('.act-err')?.remove();
+  const {data, error} = await sb.rpc('set_send_approval', {p_action_id: id, p_approve: approve});
+  if (version !== authVersion) return;
+  if (error) {
+    button.disabled = false; button.textContent = label;
+    button.insertAdjacentHTML('afterend', `<span class="act-err">Not saved: ${esc(dbError(error).message)}</span>`);
+    return;
+  }
+  for (const l of leads) {
+    if (l.nextAction?.id === id) l.nextAction.status = data;
+    for (const a of l.personActions || []) if (a.id === id) a.status = data;
+  }
+  renderRows();
+  const card = activeCard;
+  if (card && (card.lead.nextAction?.id === id || (card.lead.personActions || []).some(a => a.id === id))) {
+    renderConv(card.lead);
+    if (card.lead.personActions) showPersonHistory(card);
+    // Read the history again: the status change wrote a new event.
+    card.lead.history = null;
+    loadPersonHistory(card.lead).then(() => { if (activeCard === card) showPersonHistory(card); }).catch(() => {});
+  }
 }
 
 /* ---------- configurable columns ---------- */
@@ -640,8 +776,8 @@ const COLUMNS = [
   {k: 'country', title: 'Country', on: false, td: l => `<td>${esc(countryLabel(l.country))}</td>`},
   {k: 'label', title: 'Label', on: false, td: l => `<td><span class="tag">${esc(l.label)}</span></td>`},
   {k: 'connected', title: 'Connected', on: true, td: l => `<td class="mono nowrap">${l.connected ? esc(day(l.connected)) : '<span class="dim">-</span>'}</td>`},
-  {k: 'stage', title: 'Stage', on: true, td: l => `<td>${stageTag(l)}</td>`},
-  {k: 'status', title: 'Status', on: true, td: l => `<td>${statusCell(l)}</td>`},
+  {k: 'tags', title: 'Tags', on: true, td: l => `<td>${tagsCell(l)}</td>`},
+  {k: 'nextAction', title: 'Next Action', on: true, td: l => `<td>${nextActionCell(l)}</td>`},
   {k: 'leadAt', title: 'Last from lead', on: true, td: l => `<td>${leadCell(l)}</td>`},
   {k: 'usAt', title: 'Last from us', on: true, td: l => `<td>${usCell(l)}</td>`}
 ];
@@ -663,16 +799,26 @@ function renderColumnPicker() {
   });
 }
 function renderHead() {
-  $('head').innerHTML = visibleCols().map(c => `<th data-k="${c.k}">${esc(c.title)}${c.k === 'stage'
-    ? ' <select id="f-stage" title="Show only the leads in this stage"><option value="">All</option></select>' : ''}</th>`).join('');
+  const headFilter = {
+    tags: ' <select id="f-stage" title="Show only the leads with this tag"><option value="">All</option></select>',
+    nextAction: ` <select id="f-action" title="Show only the leads with this type of next action"><option value="">All</option>${
+      ACTION_FILTERS.map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select>`
+  };
+  $('head').innerHTML = visibleCols().map(c => `<th data-k="${c.k}">${esc(c.title)}${headFilter[c.k] || ''}</th>`).join('');
   $('head').querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
-    const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : (['last', 'leadAt', 'usAt'].includes(k) ? -1 : 1); sortKey = k; page = 0; renderRows();
+    const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : (['last', 'leadAt', 'usAt', 'tags'].includes(k) ? -1 : 1); sortKey = k; page = 0; renderRows();
   });
   const sel = $('f-stage');
   if (sel) {
     sel.onclick = e => e.stopPropagation();  // a click on the dropdown does not sort the column
     sel.onchange = () => { stageFilter = sel.value; page = 0; render(); };
     fillStageSelect();
+  }
+  const act = $('f-action');
+  if (act) {
+    act.value = actionFilter;
+    act.onclick = e => e.stopPropagation();
+    act.onchange = () => { actionFilter = act.value; page = 0; render(); };
   }
 }
 function fillStageSelect() {
@@ -681,15 +827,16 @@ function fillStageSelect() {
   sel.innerHTML = '<option value="">All</option>' + FUNNEL.map(([b, n]) => `<option value="${esc(b)}">${esc(n)}</option>`).join('');
   sel.value = stageFilter;
 }
-/* Independent tags are not sequential funnel events. Show current stage and assigned counts separately. */
+/* Independent tags are not sequential funnel events. The big number counts the leads with the tag.
+   "Top tag" counts the leads for which this tag has the highest weight. */
 function renderFunnel() {
   const base = filtered(true);
   $('funnel').innerHTML = FUNNEL.map(([tag, name]) => {
-    const ls = base.filter(l => l.stage === tag);
-    const assigned = base.filter(l => l.bainTags.includes(tag)).length;
+    const ls = base.filter(l => l.tags.includes(tag));
+    const top = base.filter(l => l.stage === tag).length;
     const us = ls.filter(l => l.leadLast).length;
     return `<button class="stage${stageFilter === tag ? ' on' : ''}" data-s="${esc(tag)}"><div class="n">${ls.length}</div>
-      <div class="l mono">${esc(name)}</div><div class="l mono">Has tag: ${assigned}</div>
+      <div class="l mono">${esc(name)}</div><div class="l mono">Top tag: ${top}</div>
       <div class="w"><span class="tag${us ? ' mark' : ''}">${us} waits for us</span> <span class="tag">${ls.filter(l => l.usLast).length} waits for lead</span></div></button>`;
   }).join('');
   $('funnel').querySelectorAll('.stage').forEach(b => b.onclick = () => { stageFilter = stageFilter === b.dataset.s ? '' : b.dataset.s; page = 0; render(); });
@@ -719,7 +866,8 @@ function renderPager(total, index, unit, goToPage) {
   });
 }
 function renderRows() {
-  const list = filtered(false).sort((x, y) => { const a = (sortKey === 'stage' ? x.stageWeight : x[sortKey]) ?? '', b = (sortKey === 'stage' ? y.stageWeight : y[sortKey]) ?? ''; return (a < b ? -1 : a > b ? 1 : 0) * sortDir; });
+  const key = {tags: 'stageWeight', nextAction: 'nextDue'}[sortKey] || sortKey;
+  const list = filtered(false).sort((x, y) => { const a = x[key] ?? '', b = y[key] ?? ''; return (a < b ? -1 : a > b ? 1 : 0) * sortDir; });
   $('count').textContent = list.length + ' shown';
   const cols = visibleCols();
   $('rows').innerHTML = list.length ? pageOf(list).map(l => `
@@ -741,7 +889,8 @@ function activeFilters() {
     a ? `Account: ${a}` : '',
     lb ? `Label: ${lb}` : '',
     st.value ? `Status: ${st.options[st.selectedIndex].text}` : '',
-    stageFilter ? `Stage: ${stageFilter}` : '',
+    stageFilter ? `Tag: ${stageFilter}` : '',
+    actionFilter ? `Next action: ${(ACTION_FILTERS.find(([k]) => k === actionFilter) || [, actionFilter])[1]}` : '',
     ...[...countrySelection].map(countryLabel),
     ...CHECK_FILTERS.map(([id, t]) => $(id).checked ? t : '')
   ].filter(Boolean);
@@ -756,7 +905,7 @@ function clearFilters() {
   $('q').value = ''; $('f-account').value = ''; $('f-label').value = ''; $('f-status').value = '';
   CHECK_FILTERS.forEach(([id]) => $(id).checked = false);
   countrySelection.clear(); renderCountryOptions();
-  stageFilter = ''; page = 0; render();
+  stageFilter = ''; actionFilter = ''; if ($('f-action')) $('f-action').value = ''; page = 0; render();
 }
 function render() { renderFunnel(); fillStageSelect(); renderRows(); }
 renderColumnPicker(); renderHead();
@@ -826,13 +975,21 @@ function profileSection(l) {
 }
 
 /* ---------- the other tabs ---------- */
-// The reply check over the conversation: why we stop, or what the check decided.
-function checkSection(l) {
-  if (!l.stopped && !l.check) return '';
-  const c = l.check;
-  return `<div class="sec"><div class="h">REPLY CHECK${c ? ', ' + esc(time16(c.at)) + ' UTC' : ''}</div>
-    ${l.stopped ? '<span class="tag stop">stop</span> We do not write to this person again.' : `<span class="tag">${esc(c.decision)}</span>`}
-    ${c ? dl([['Reason', esc(c.reason)], ['Words of the lead', c.words ? esc(c.words) : '']]) : ''}</div>`;
+// The open action: from the Actions tab data when it is read, else from the table.
+const openAction = l => (l.personActions || []).find(a => OPEN_ACTION.includes(a.status)) || l.nextAction || null;
+// After the conversation: the stop, or the next action with its reason and the proposed message.
+function nextActionSection(l) {
+  const stop = l.stopped ? '<div class="sec"><div class="h">STOP</div><span class="tag stop">stop</span> We do not write to this person again.</div>' : '';
+  const a = openAction(l);
+  if (!a) return stop;
+  return stop + `<div class="sec"><div class="h">NEXT ACTION #${esc(a.id)}, created ${esc(time16(a.created_at))} UTC by ${esc(a.created_by)}</div>
+    ${actionHead(a)}${a.reason ? `<div class="reason">Reason: ${esc(a.reason)}</div>` : ''}
+    ${a.text ? `<div class="msg me proposed"><div class="at">${a.status === 'approved' ? 'Approved message' : 'Proposed message'}</div>${esc(a.text)}</div>` : ''}
+    <div style="text-align:right">${approvalButtons(a, true)}</div></div>`;
+}
+function renderConv(l) {
+  const pane = document.querySelector('.pane[data-pane="conv"]');
+  if (pane && l.conv) pane.innerHTML = conversationSection(l) + nextActionSection(l);
 }
 function conversationSection(l) {
   const ms = l.conv;
@@ -884,6 +1041,9 @@ function showPersonHistory(card, message = '') {
   const l = card.lead;
   document.querySelector('.pane[data-pane="tags"]').innerHTML = tagsSection(l);
   document.querySelector('.pane[data-pane="events"]').innerHTML = eventsSection(l);
+  document.querySelector('.pane[data-pane="actions"]').innerHTML = actionsSection(l);
+  renderConv(l);  // the open action at the end of the conversation can be newer than the table
+  document.querySelector('.tabs [data-tab="actions"]').textContent = l.actionsError ? 'Actions' : `Actions (${l.personActions.length})`;
   document.querySelector('.tabs [data-tab="tags"]').textContent = `Tags (${new Set(l.personRecord?.tags || []).size})`;
   document.querySelector('.tabs [data-tab="events"]').textContent = `Events (${l.personEvents.length})`;
   const form = $('add-tag');
@@ -945,6 +1105,27 @@ function eventsSection(l) {
       <details><summary>Event data</summary><pre>${esc(JSON.stringify(e.data || {}, null, 2))}</pre></details></article>`
   ).join('')}</div>`;
 }
+// The Actions tab: all rows of crm.next_actions for this person, newest first.
+// The status changes come from the events action.status_changed of the person.
+function actionsSection(l) {
+  if (l.actionsError) return `<div class="sec" role="alert">Next actions not read: ${esc(l.actionsError)}</div>`;
+  const actions = l.personActions || [];
+  if (!actions.length) return '<div class="sec"><div class="h">ACTIONS (0)</div><p class="dim">No next actions for this person.</p></div>';
+  const changes = id => (l.personEvents || [])
+    .filter(e => e.type === 'action.status_changed' && String(e.data?.action_id) === String(id)).reverse();
+  return `<div class="sec"><div class="h">ACTIONS (${actions.length}), newest first</div>${actions.map(a => {
+    const history = changes(a.id);
+    return `<article class="person-event"><div class="person-tag-head"><span class="tag pen">${esc(ACTION_NAMES[a.type] || a.type)}</span>
+      <span class="tag${OPEN_ACTION.includes(a.status) ? ' mark' : ''}">${esc(a.status)}</span><span class="mono">#${esc(a.id)}</span></div>
+      ${a.reason ? `<div class="reason">Reason: ${esc(a.reason)}</div>` : ''}
+      ${dl([[a.type === 'wait' ? 'Wait until' : 'Due from', esc(eventTime(a.due_at))], ['Created', esc(eventTime(a.created_at))],
+        ['Created by', esc(a.created_by)]])}
+      ${a.text ? `<div class="msg me"><div class="at">Message</div>${esc(a.text)}</div>` : ''}${approvalButtons(a, true)}
+      ${history.length ? `<details><summary>Status changes (${history.length})</summary><ul class="pos">${history.map(e =>
+        `<li><span class="mono">${esc(eventTime(e.occurred_at))}</span> ${esc(e.data?.from)} to ${esc(e.data?.to)}, ${esc(e.actor)}${
+          e.data?.reason ? `<div class="d">${esc(e.data.reason)}</div>` : ''}</li>`).join('')}</ul></details>` : ''}</article>`;
+  }).join('')}</div>`;
+}
 // Read only this person's journal. Multiple Kanbox accounts share the same person history.
 async function readPersonEvents(personId) {
   const version = authVersion, events = [];
@@ -969,9 +1150,15 @@ async function loadPersonHistory(l) {
     ]);
     if (person.error) throw dbError(person.error);
     const record = person.data[0] || null;
-    const events = record ? await readPersonEvents(record.id) : [];
+    const [events, actions] = await Promise.all([
+      record ? readPersonEvents(record.id) : [],
+      record ? sb.from('next_actions').select(ACTION_COLUMNS).eq('person_id', record.id).order('id', {ascending: false})
+        : Promise.resolve({data: [], error: null})
+    ]);
     if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
     l.personRecord = record; l.tagDefinitions = tags; l.eventDefinitions = types; l.personEvents = events;
+    // An error of the actions does not hide the tags and the events.
+    l.personActions = actions.error ? [] : actions.data; l.actionsError = actions.error ? dbError(actions.error).message : '';
   })();
   try { await l.history; } catch (e) { l.history = null; throw e; }
 }
@@ -1017,7 +1204,7 @@ function openLead(id) {
   const card = activeCard = {lead: l};
   current = id;
   const initials = l.name.split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase();
-  const tabs = [['conv', l.messageCount == null ? 'Conversation' : `Conversation (${l.messageCount})`], ['profile', 'Profile'], ['forms', 'Tally forms'], ['tags', 'Tags'], ['events', 'Events']];
+  const tabs = [['conv', l.messageCount == null ? 'Conversation' : `Conversation (${l.messageCount})`], ['profile', 'Profile'], ['forms', 'Tally forms'], ['tags', 'Tags'], ['actions', 'Actions'], ['events', 'Events']];
   const loading = '<div class="sec dim">Reading the database…</div>';
   $('detail').innerHTML = `
     <div class="top">
@@ -1030,6 +1217,7 @@ function openLead(id) {
     <div class="pane" data-pane="profile">${loading}</div>
     <div class="pane" data-pane="forms">${loading}</div>
     <div class="pane" data-pane="tags">${loading}</div>
+    <div class="pane" data-pane="actions">${loading}</div>
     <div class="pane" data-pane="events">${loading}</div>`;
   document.querySelectorAll('.tabs [data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
   $('panel').classList.add('open');
@@ -1038,7 +1226,7 @@ function openLead(id) {
   loadCard(l).then(() => {
     if (activeCard !== card) return;
     const pane = k => document.querySelector(`.pane[data-pane="${k}"]`);
-    pane('conv').innerHTML = checkSection(l) + conversationSection(l);
+    renderConv(l);
     pane('profile').innerHTML = profileSection(l);
     pane('forms').innerHTML = formsSection(l);
     if (l.messageCount == null) document.querySelector('.tabs [data-tab="conv"]').textContent = `Conversation (${l.conv.length})`;
@@ -1052,7 +1240,7 @@ function openLead(id) {
     if (activeCard === card) showPersonHistory(card);
   }).catch(e => {
     if (activeCard !== card) return;
-    for (const key of ['tags', 'events']) document.querySelector(`.pane[data-pane="${key}"]`).innerHTML =
+    for (const key of ['tags', 'actions', 'events']) document.querySelector(`.pane[data-pane="${key}"]`).innerHTML =
       `<div class="sec" role="alert">Not read: ${esc(e.message)}</div>`;
   });
 }
