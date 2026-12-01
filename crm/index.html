@@ -87,7 +87,15 @@ table{border-collapse:collapse;width:100%;min-width:1000px}
 .full{font-size:13px;white-space:pre-wrap;min-width:260px;max-width:420px;margin-top:4px}
 th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
 th{font:12px "IBM Plex Mono",monospace;color:var(--muted);font-weight:400;background:var(--desk);cursor:pointer;white-space:nowrap;position:sticky;top:0}
-th select{width:62px;margin-left:6px;padding:2px 4px;font:12px "IBM Plex Mono",monospace;cursor:pointer;text-overflow:ellipsis}
+/* Column filters with checkboxes (Tags, Next Action). The panel is fixed, so that the scroll box of the table does not cut it. */
+.col-filter{display:inline-block;margin-left:6px;vertical-align:middle}
+.col-filter summary{list-style:none;display:block;min-width:62px;max-width:140px;padding:2px 20px 2px 6px;border:1px solid var(--rule-strong);background:var(--paper);color:var(--ink);font:12px "IBM Plex Mono",monospace;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative}
+.col-filter summary::-webkit-details-marker{display:none}
+.col-filter summary::after{content:"\25BE";position:absolute;right:6px;top:2px}
+.col-filter summary:focus-visible,.col-filter[open] summary{outline:2px solid var(--pen);outline-offset:-1px}
+.col-filter-panel{position:fixed;z-index:20;width:min(280px,calc(100vw - 32px));max-height:min(360px,60vh);overflow:auto;background:var(--paper);border:1px solid var(--rule-strong);padding:8px;cursor:default;white-space:normal;color:var(--ink);font:13px "IBM Plex Mono",monospace}
+.col-filter-actions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.col-filter-panel label{display:flex;align-items:center;gap:8px;padding:4px;cursor:pointer}
 tbody tr{cursor:pointer}
 tbody tr:hover{background:var(--desk)}
 tbody tr.sel{background:var(--desk);box-shadow:inset 3px 0 0 var(--pen)}
@@ -238,7 +246,7 @@ function setBainStages(definitions) {
     .sort((a, b) => a.weight - b.weight || a.tag.localeCompare(b.tag)).map(t => [t.tag, t.tag]);
   STAGE_NAMES = Object.fromEntries(FUNNEL);
   TAG_WEIGHT = new Map(definitions.filter(t => t.weight != null).map(t => [t.tag, t.weight]));
-  if (stageFilter && !STAGE_NAMES[stageFilter]) stageFilter = '';
+  for (const tag of stageSelection) if (!STAGE_NAMES[tag]) stageSelection.delete(tag);
 }
 // A tag without a weight goes after the tags with a weight.
 const tagRank = tag => TAG_WEIGHT.get(tag) ?? -Infinity;
@@ -253,13 +261,17 @@ const ACTION_FILTERS = [['send_message:proposed', 'Send message, proposed'], ['s
   ['send_message', 'Send message, all'], ['wait', 'Wait'], ['human_review', 'Human review'], ['none', 'No action']];
 const ACTION_NAMES = {send_message: 'Send message', wait: 'Wait', human_review: 'Human review'};
 const ACTION_COLUMNS = 'id,person_id,type,status,due_at,text,reason,created_by,created_at';
-let nextActions = new Map(), actionFilter = '';  // actionFilter: '', a type of ACTION_NAMES, or 'none'
+let nextActions = new Map();
+// The selected options of the Tags and Next Action column filters. An empty selection shows all leads.
+// A lead shows when it agrees with one or more of the selected options.
+const stageSelection = new Set();   // BAIN tags
+const actionSelection = new Set();  // keys of ACTION_FILTERS
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const day = s => (s || '').slice(0, 10);
 const time16 = s => (s || '').slice(0, 16).replace('T', ' ');
 const $ = id => document.getElementById(id);
 
-let leads = [], stageFilter = '', sortKey = 'last', sortDir = -1, current = null;
+let leads = [], sortKey = 'last', sortDir = -1, current = null;
 let listScope = 'bain', contactRows = [], contactPage = 0, contactRequest = 0, contactTimer;
 let directoryAvailable = false;
 let allCountries = null, countryRequest, activeCard = null;
@@ -284,7 +296,24 @@ function renderHealth() {
   $('health-button').textContent = `Health: ${ok ? 'OK' : 'Failed'}`;
   $('health-button').dataset.failed = String(!ok);
   $('health-checks').innerHTML = [...healthChecks].map(([name, check]) =>
-    `<div class="health-row"><div><span>${esc(name)}</span><strong class="mono">${check.ok ? 'OK' : 'Failed'}</strong></div><p>${esc(check.detail)}</p></div>`).join('');
+    `<div class="health-row"><div><span>${esc(name)}</span><strong class="mono">${check.ok ? 'OK' : 'Failed'}</strong></div><p style="white-space:pre-line">${esc(check.detail)}</p></div>`).join('');
+}
+/* Request times: each request of the CRM load, from the start of the request to its answer (Vadym, 1 Dec 2026).
+   "start +N ms" is the time from the start of the load. Requests with near start times go at the same time.
+   The row gives information only: it is always OK. */
+let loadTimes = null;  // {t0, version, rows: []} while the CRM loads, else null
+function timed(label, request) {
+  const log = loadTimes;
+  if (!log) return request;
+  const t = performance.now();
+  const done = ok => {
+    if (log !== loadTimes) return;
+    log.rows.push({label, start: t - log.t0, ms: performance.now() - t, ok});
+    log.rows.sort((a, b) => a.start - b.start);
+    setHealth('Request times', true, log.rows.map(r =>
+      `start +${Math.round(r.start)} ms, ${Math.round(r.ms)} ms: ${r.label}${r.ok ? '' : ' (error)'}`).join('\n'));
+  };
+  return Promise.resolve(request).then(r => { done(!r?.error); return r; }, e => { done(false); throw e; });
 }
 function resetHealth() {
   healthChecks.clear();
@@ -317,18 +346,32 @@ resetHealth();
 
 /* ---------- read the database ---------- */
 // The REST API gives at most 1000 rows in one answer, so the page reads in pages.
-async function readAll(view, select, order, filter) {
+// A view calculates all its rows again for each page. Thus the page sends the requests for all pages at the same time:
+// `pages` for the first read, then the number of pages of the last read of this view.
+// If the last page of a batch is full, the page sends the next batch.
+const REST_PAGE = 1000;
+const pageHints = new Map();
+async function readAll(view, select, order, filter, pages = 1) {
   const version = authVersion;
+  const batch = Math.max(pages, pageHints.get(view) || 1);
   const out = [];
-  for (let from = 0; ; from += 1000) {
+  for (let first = 0; ; first += batch) {
     if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
-    let q = sb.from(view).select(select).range(from, from + 999);
-    if (filter) q = filter(q);
-    for (const o of order) q = q.order(o);
-    const {data, error} = await q;
-    if (error) throw dbError(error);
-    out.push(...data);
-    if (data.length < 1000) return out;
+    const results = await Promise.all(Array.from({length: batch}, (_, i) => {
+      const from = (first + i) * REST_PAGE;
+      let q = sb.from(view).select(select).range(from, from + REST_PAGE - 1);
+      if (filter) q = filter(q);
+      for (const o of order) q = q.order(o);
+      return timed(`${view}, rows ${from}-${from + REST_PAGE - 1}`, q);
+    }));
+    for (const {error} of results) if (error) throw dbError(error);
+    for (const {data} of results) {
+      out.push(...data);
+      if (data.length < REST_PAGE) {
+        pageHints.set(view, Math.floor(out.length / REST_PAGE) + 1);
+        return out;
+      }
+    }
   }
 }
 function dbError(e) {
@@ -364,15 +407,18 @@ function toBainLead(r) {
   if (l.stopped) { l.leadLast = false; l.hay += ' stop'; }
   return l;
 }
-async function loadAll() {
+// teamCheck: the check of the CRM access. The reads start at the same time as the check.
+// The page shows the data only after the check is successful.
+async function loadAll(teamCheck = Promise.resolve()) {
   if (!sessionUser || recovery) return;
   const version = authVersion;
   for (const name of ['Database', 'Lead list', 'Reply checks', 'Next actions', 'Tag catalog', 'Kanbox sync', 'Tally sync']) setHealth(name, false, 'Check in progress.');
   const t0 = performance.now();
   const checkedRead = async (name, ...args) => {
+    const t = performance.now();
     try {
       const data = await readAll(...args);
-      if (version === authVersion) setHealth(name, true, `${data.length} records read.`);
+      if (version === authVersion) setHealth(name, true, `${data.length} records read in ${Math.round(performance.now() - t)} ms.`);
       return data;
     } catch (e) {
       if (version === authVersion) setHealth(name, false, e.message);
@@ -380,14 +426,15 @@ async function loadAll() {
     }
   };
   let hasDirectory = true;
-  const [rows, runs, statuses, accounts, tagDefinitions, actions, ownerRows] = await Promise.all([
-    checkedRead('Lead list', 'crm_bain_leads', BAIN_COLUMNS, ['person_id']).catch(e => {
+  // About 1,400 BAIN leads on 1 Dec 2026: 2 pages for the lead list and the reply checks.
+  const reads = Promise.all([
+    checkedRead('Lead list', 'crm_bain_leads', BAIN_COLUMNS, ['person_id'], null, 2).catch(e => {
       if (e.code !== 'PGRST205' && e.code !== '42P01') throw e;
       hasDirectory = false;
-      return checkedRead('Lead list', 'crm_leads', BAIN_COLUMNS.replace(',country,', ','), ['person_id']);
+      return checkedRead('Lead list', 'crm_leads', BAIN_COLUMNS.replace(',country,', ','), ['person_id'], null, 2);
     }),
     readAll('sync_runs', 'id,source,account_id,status,finished_at,error', ['id']),
-    checkedRead('Reply checks', 'crm_lead_status', 'account_id,member_id,linkedin_plain_id,tags,stopped,decision,reason,lead_words,checked_at,n8n_execution_id', ['account_id', 'member_id']),
+    checkedRead('Reply checks', 'crm_lead_status', 'account_id,member_id,linkedin_plain_id,tags,stopped,decision,reason,lead_words,checked_at,n8n_execution_id', ['account_id', 'member_id'], null, 2),
     readAll('kanbox_accounts', 'id,person', ['id']),
     checkedRead('Tag catalog', 'tags', 'tag,scope,weight,description', ['tag']),
     // If crm.next_actions is not readable, the Health panel shows it and the rest of the CRM works.
@@ -395,10 +442,12 @@ async function loadAll() {
     // The owner of each tagged person. Only the triggers of people-owner.sql write it.
     readAll('people', 'id,owner', ['id'], q => q.not('owner', 'is', null).neq('tags', '{}')).catch(() => [])
   ]);
+  reads.catch(() => {}); // The error comes from the await below. A failed access check comes first.
+  await teamCheck;
+  const [rows, runs, statuses, accounts, tagDefinitions, actions, ownerRows] = await reads;
   if (version !== authVersion) return;
   setHealth('Database', true, `Read at ${new Date().toLocaleTimeString()} in ${Math.round(performance.now() - t0)} ms.`);
-  setHealth('Lead list', true, `${rows.length} leads read.`);
-  setHealth('Reply checks', true, `${statuses.length} status records read.`);
+  loadTimes = null;  // later requests, for example of a lead card, are not part of the load
   const recentRuns = runs.slice().reverse();
   syncHealth('kanbox', 'Kanbox sync', recentRuns, accounts);
   syncHealth('tally', 'Tally sync', recentRuns, accounts);
@@ -432,14 +481,17 @@ async function start() {
   resetHealth();
   setHealth('Account access', false, 'Check in progress.');
   try {
-    const {data, error} = await sb.rpc('is_team');
-    if (version !== authVersion) return;
-    if (error) throw dbError(error);
-    if (!data) throw new Error('This account has no CRM access. Ask the administrator to add your user ID to the CRM team.');
-    setHealth('Account access', true, 'This account has CRM access.');
-    await loadAll();
+    // The access check and the reads go at the same time. RLS gives no rows to a user without access.
+    loadTimes = {t0: performance.now(), rows: []};
+    const teamCheck = timed('is_team (access check)', sb.rpc('is_team')).then(({data, error}) => {
+      if (version !== authVersion) return;
+      if (error) throw dbError(error);
+      if (!data) throw new Error('This account has no CRM access. Ask the administrator to add your user ID to the CRM team.');
+      setHealth('Account access', true, 'This account has CRM access.');
+    });
+    await loadAll(teamCheck);
   }
-  catch (e) { if (version !== authVersion) return; setHealth(healthChecks.get('Account access').ok ? 'Database' : 'Account access', false, e.message); $('start').hidden = false; $('app').hidden = true; $('err').textContent = e.message; }
+  catch (e) { loadTimes = null; if (version !== authVersion) return; setHealth(healthChecks.get('Account access').ok ? 'Database' : 'Account access', false, e.message); $('start').hidden = false; $('app').hidden = true; $('err').textContent = e.message; }
 }
 $('retry').onclick = start;
 $('reload').onclick = start;
@@ -573,6 +625,7 @@ $('clear-countries').onclick = () => { countrySelection.clear(); renderCountryOp
 document.addEventListener('click', e => {
   const filter = $('country-filter');
   if (filter.open && !filter.contains(e.target)) filter.open = false;
+  closeColFilters();  // a click in a column filter stops at the filter, so it does not come here
 });
 function setListScope(scope, read = true) {
   listScope = scope;
@@ -642,11 +695,11 @@ function filtered(ignoreStage) {
   const q = searchText().toLowerCase();
   const a = $('f-account').value, lb = $('f-label').value, st = $('f-status').value;
   const statusOk = l => !st || (st === 'stop' ? l.stopped : !l.stopped);
-  const [fType, fStatus] = actionFilter.split(':');
-  const actionOk = l => !actionFilter || (actionFilter === 'none' ? !l.nextAction
+  const actionKeys = [...actionSelection].map(k => k.split(':'));
+  const actionOk = l => !actionKeys.length || actionKeys.some(([fType, fStatus]) => fType === 'none' ? !l.nextAction
     : l.nextAction?.type === fType && (!fStatus || l.nextAction.status === fStatus));
   return leads.filter(l =>
-    (ignoreStage || !stageFilter || l.tags.includes(stageFilter)) && statusOk(l) &&
+    (ignoreStage || !stageSelection.size || l.tags.some(t => stageSelection.has(t))) && statusOk(l) &&
     actionOk(l) &&
     (!countrySelection.size || countrySelection.has(l.country)) &&
     (!q || l.hay.includes(q)) && (!a || l.owner === a) && (!lb || l.label.split(', ').includes(lb)) &&
@@ -855,33 +908,87 @@ function renderColumnPicker() {
 }
 function renderHead() {
   const headFilter = {
-    tags: ' <select id="f-stage" title="Show only the leads with this tag"><option value="">All</option></select>',
-    nextAction: ` <select id="f-action" title="Show only the leads with this type of next action"><option value="">All</option>${
-      ACTION_FILTERS.map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</select>`
+    tags: colFilterHtml('f-stage', 'Show only the leads with one of these tags'),
+    nextAction: colFilterHtml('f-action', 'Show only the leads with one of these next actions')
   };
   $('head').innerHTML = visibleCols().map(c => `<th data-k="${c.k}">${esc(c.title)}${headFilter[c.k] || ''}</th>`).join('');
   $('head').querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
     const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : (['last', 'leadAt', 'usAt', 'tags'].includes(k) ? -1 : 1); sortKey = k; page = 0; renderRows();
   });
-  const sel = $('f-stage');
-  if (sel) {
-    sel.onclick = e => e.stopPropagation();  // a click on the dropdown does not sort the column
-    sel.onchange = () => { stageFilter = sel.value; page = 0; render(); };
-    fillStageSelect();
-  }
-  const act = $('f-action');
-  if (act) {
-    act.value = actionFilter;
-    act.onclick = e => e.stopPropagation();
-    act.onchange = () => { actionFilter = act.value; page = 0; render(); };
+  for (const id of Object.keys(COL_FILTERS)) {
+    const box = $(id);
+    if (!box) continue;
+    const {selection, options} = COL_FILTERS[id];
+    box.onclick = e => e.stopPropagation();  // a click in the filter does not sort the column
+    box.ontoggle = () => { if (box.open) { closeColFilters(box); placeColFilter(box); } };
+    box.onchange = e => {
+      e.target.checked ? selection.add(e.target.value) : selection.delete(e.target.value);
+      page = 0; render();
+    };
+    box.querySelectorAll('[data-all]').forEach(b => b.onclick = () => {
+      selection.clear();
+      if (b.dataset.all === '1') options().forEach(([k]) => selection.add(k));
+      page = 0; render();
+    });
+    fillColFilter(id);
   }
 }
-function fillStageSelect() {
-  const sel = $('f-stage');
-  if (!sel) return;
-  sel.innerHTML = '<option value="">All</option>' + FUNNEL.map(([b, n]) => `<option value="${esc(b)}">${esc(n)}</option>`).join('');
-  sel.value = stageFilter;
+/* ---------- column filters with checkboxes: Tags and Next Action ---------- */
+// Each filter has "Select all" and "Unselect all". "Unselect all" removes the filter: the table shows all leads.
+const COL_FILTERS = {
+  'f-stage': {selection: stageSelection, options: () => FUNNEL, name: 'Tags'},
+  'f-action': {selection: actionSelection, options: () => ACTION_FILTERS, name: 'Next action'}
+};
+function colFilterHtml(id, title) {
+  return ` <details class="col-filter" id="${id}"><summary title="${esc(title)}">All</summary>
+    <div class="col-filter-panel" role="group" aria-label="${esc(title)}">
+      <div class="col-filter-actions"><button type="button" class="btn" data-all="1">Select all</button><button type="button" class="btn" data-all="0">Unselect all</button></div>
+      <div class="col-filter-options"></div>
+    </div></details>`;
 }
+// Makes the checkboxes again only when the options change. Otherwise it only sets the checks, so that the focus stays.
+function fillColFilter(id) {
+  const box = $(id);
+  if (!box) return;
+  const {selection, options} = COL_FILTERS[id], list = box.querySelector('.col-filter-options'), opts = options();
+  const keys = opts.map(([k]) => k).join('\n');
+  if (list.dataset.keys !== keys) {
+    list.dataset.keys = keys;
+    list.innerHTML = opts.map(([k, t]) => `<label><input type="checkbox" value="${esc(k)}"> ${esc(t)}</label>`).join('');
+  }
+  list.querySelectorAll('input').forEach(cb => cb.checked = selection.has(cb.value));
+  box.querySelector('summary').textContent = colFilterSummary(id);
+}
+function colFilterSummary(id) {
+  const {selection, options} = COL_FILTERS[id];
+  if (!selection.size) return 'All';
+  if (selection.size > 1) return `${selection.size} selected`;
+  const [k] = selection;
+  return (options().find(([key]) => key === k) || [, k])[1];
+}
+function colFilterNames(id) {
+  const {selection, options} = COL_FILTERS[id];
+  return options().filter(([k]) => selection.has(k)).map(([, t]) => t).join(', ');
+}
+function fillColFilters() { Object.keys(COL_FILTERS).forEach(fillColFilter); }
+function placeColFilter(box) {
+  const r = box.querySelector('summary').getBoundingClientRect(), panel = box.querySelector('.col-filter-panel');
+  const width = Math.min(280, innerWidth - 32);
+  panel.style.left = `${Math.max(16, Math.min(r.left, innerWidth - 16 - width))}px`;
+  panel.style.top = `${r.bottom + 4}px`;
+}
+function closeColFilters(keep) {
+  document.querySelectorAll('.col-filter[open]').forEach(d => { if (d !== keep) d.open = false; });
+}
+// The panel is fixed. When the page or the table scrolls, the panel closes, so that it does not stay away from its column.
+document.addEventListener('scroll', e => {
+  if (!(e.target instanceof Element && e.target.closest('.col-filter'))) closeColFilters();
+}, true);
+window.addEventListener('resize', () => closeColFilters());
+document.addEventListener('keydown', e => {
+  const box = e.key === 'Escape' && e.target instanceof Element && e.target.closest('.col-filter[open]');
+  if (box) { box.open = false; box.querySelector('summary').focus(); }
+});
 /* Independent tags are not sequential funnel events. The big number counts the leads with the tag.
    "Top tag" counts the leads for which this tag has the highest weight. */
 function renderFunnel() {
@@ -890,11 +997,17 @@ function renderFunnel() {
     const ls = base.filter(l => l.tags.includes(tag));
     const top = base.filter(l => l.stage === tag).length;
     const us = ls.filter(l => l.leadLast).length;
-    return `<button class="stage${stageFilter === tag ? ' on' : ''}" data-s="${esc(tag)}"><div class="n">${ls.length}</div>
+    return `<button class="stage${stageSelection.has(tag) ? ' on' : ''}" data-s="${esc(tag)}"><div class="n">${ls.length}</div>
       <div class="l mono">${esc(name)}</div><div class="l mono">Top tag: ${top}</div>
       <div class="w"><span class="tag${us ? ' mark' : ''}">${us} waits for us</span> <span class="tag">${ls.filter(l => l.usLast).length} waits for lead</span></div></button>`;
   }).join('');
-  $('funnel').querySelectorAll('.stage').forEach(b => b.onclick = () => { stageFilter = stageFilter === b.dataset.s ? '' : b.dataset.s; page = 0; render(); });
+  // A click on a stage selects only this tag. A click on the only selected tag removes the tag filter.
+  $('funnel').querySelectorAll('.stage').forEach(b => b.onclick = () => {
+    const only = stageSelection.size === 1 && stageSelection.has(b.dataset.s);
+    stageSelection.clear();
+    if (!only) stageSelection.add(b.dataset.s);
+    page = 0; render();
+  });
 }
 /* ---------- pages of the table: 100 leads on each page ---------- */
 // A change of a filter, the stage or the sort shows page 1 again. Other changes (an approval, a save, an open card) keep the page.
@@ -944,8 +1057,8 @@ function activeFilters() {
     a ? `Owner: ${a}` : '',
     lb ? `Label: ${lb}` : '',
     st.value ? `Status: ${st.options[st.selectedIndex].text}` : '',
-    stageFilter ? `Tag: ${stageFilter}` : '',
-    actionFilter ? `Next action: ${(ACTION_FILTERS.find(([k]) => k === actionFilter) || [, actionFilter])[1]}` : '',
+    stageSelection.size ? `Tags: ${colFilterNames('f-stage')}` : '',
+    actionSelection.size ? `Next action: ${colFilterNames('f-action')}` : '',
     ...[...countrySelection].map(countryLabel),
     ...CHECK_FILTERS.map(([id, t]) => $(id).checked ? t : '')
   ].filter(Boolean);
@@ -960,9 +1073,9 @@ function clearFilters() {
   $('q').value = ''; $('f-account').value = ''; $('f-label').value = ''; $('f-status').value = '';
   CHECK_FILTERS.forEach(([id]) => $(id).checked = false);
   countrySelection.clear(); renderCountryOptions();
-  stageFilter = ''; actionFilter = ''; if ($('f-action')) $('f-action').value = ''; page = 0; render();
+  stageSelection.clear(); actionSelection.clear(); page = 0; render();
 }
-function render() { renderFunnel(); fillStageSelect(); renderRows(); }
+function render() { renderFunnel(); fillColFilters(); renderRows(); }
 renderColumnPicker(); renderHead();
 $('q').addEventListener('input', () => {
   if (listScope === 'all') { contactPage = 0; queueContactSearch(250); }
