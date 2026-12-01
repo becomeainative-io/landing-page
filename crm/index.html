@@ -198,7 +198,7 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
           <div id="country-options"></div>
         </div>
       </details>
-      <select id="f-account"><option value="">All accounts</option></select>
+      <select id="f-account" aria-label="Owner"><option value="">All owners</option></select>
       <select id="f-label"><option value="">All labels</option></select>
       <select id="f-status" title="Show the leads with or without the tag bain:stop">
         <option value="">All statuses</option><option value="stop">Stop</option><option value="not-stop">Not stopped</option>
@@ -244,10 +244,12 @@ function setBainStages(definitions) {
 const tagRank = tag => TAG_WEIGHT.get(tag) ?? -Infinity;
 const sortedTags = tags => [...new Set(tags)].sort((a, b) => (tagRank(b) - tagRank(a)) || a.localeCompare(b));
 /* crm.next_actions (next-actions.sql): each person has at most one open action.
-   Statuses: proposed and approved are open. done, canceled and failed are closed. */
-const OPEN_ACTION = ['proposed', 'approved'];
+   Statuses: proposed, approved and sending are open. done, canceled and failed are closed.
+   sending: bain send approved messages sends the message now. Nobody can change it (send-approved-messages.sql). */
+const OPEN_ACTION = ['proposed', 'approved', 'sending'];
 // The dropdown of the Next Action column: a type, or a type and a status ("send_message:proposed").
 const ACTION_FILTERS = [['send_message:proposed', 'Send message, proposed'], ['send_message:approved', 'Send message, approved'],
+  ['send_message:sending', 'Send message, sending'],
   ['send_message', 'Send message, all'], ['wait', 'Wait'], ['human_review', 'Human review'], ['none', 'No action']];
 const ACTION_NAMES = {send_message: 'Send message', wait: 'Wait', human_review: 'Human review'};
 const ACTION_COLUMNS = 'id,person_id,type,status,due_at,text,reason,created_by,created_at';
@@ -268,6 +270,9 @@ const countryLabel = country => country === '' ? 'Country unknown' :
   country.replace(/\p{L}[\p{L}\p{M}]*/gu, word => word[0].toUpperCase() + word.slice(1));
 const BAIN_COLUMNS = 'account_id,member_id,linkedin_plain_id,account,name,headline,job,company,location,country,picture,linkedin_public_id,labels,connected_at,invitation_message,messages,replied,last_at,last_from_lead,lead_text,lead_at,us_text,us_at,person_id,tags,bain_tags,stage_tag,stage_weight,stage_at';
 let replyStatus = new Map();
+// crm.people.owner by person ID. A lead without an owner is not a connection of Vadym or Lana.
+let owners = new Map();
+const NO_OWNER = 'No owner';
 let sessionUser = null, authVersion = 0, authEvent = 0, recovery = ['recovery', 'invite'].includes(new URLSearchParams(location.hash.slice(1)).get('type'));
 const healthChecks = new Map();
 function setHealth(name, ok, detail) {
@@ -312,12 +317,13 @@ resetHealth();
 
 /* ---------- read the database ---------- */
 // The REST API gives at most 1000 rows in one answer, so the page reads in pages.
-async function readAll(view, select, order) {
+async function readAll(view, select, order, filter) {
   const version = authVersion;
   const out = [];
   for (let from = 0; ; from += 1000) {
     if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
     let q = sb.from(view).select(select).range(from, from + 999);
+    if (filter) q = filter(q);
     for (const o of order) q = q.order(o);
     const {data, error} = await q;
     if (error) throw dbError(error);
@@ -353,6 +359,8 @@ function toBainLead(r) {
   l.status = l.stopped ? 'stop' : l.check?.decision || '';
   l.nextAction = l.personId != null ? nextActions.get(l.personId) || null : null;
   l.nextDue = l.nextAction?.due_at || '';
+  // crm.people.owner (people-owner.sql): the account with the most recent conversation, where the lead is a connection.
+  l.owner = (l.personId != null && owners.get(l.personId)) || NO_OWNER;
   if (l.stopped) { l.leadLast = false; l.hay += ' stop'; }
   return l;
 }
@@ -372,7 +380,7 @@ async function loadAll() {
     }
   };
   let hasDirectory = true;
-  const [rows, runs, statuses, accounts, tagDefinitions, actions] = await Promise.all([
+  const [rows, runs, statuses, accounts, tagDefinitions, actions, ownerRows] = await Promise.all([
     checkedRead('Lead list', 'crm_bain_leads', BAIN_COLUMNS, ['person_id']).catch(e => {
       if (e.code !== 'PGRST205' && e.code !== '42P01') throw e;
       hasDirectory = false;
@@ -383,7 +391,9 @@ async function loadAll() {
     readAll('kanbox_accounts', 'id,person', ['id']),
     checkedRead('Tag catalog', 'tags', 'tag,scope,weight,description', ['tag']),
     // If crm.next_actions is not readable, the Health panel shows it and the rest of the CRM works.
-    checkedRead('Next actions', 'next_actions', ACTION_COLUMNS, ['id']).catch(() => [])
+    checkedRead('Next actions', 'next_actions', ACTION_COLUMNS, ['id']).catch(() => []),
+    // The owner of each tagged person. Only the triggers of people-owner.sql write it.
+    readAll('people', 'id,owner', ['id'], q => q.not('owner', 'is', null).neq('tags', '{}')).catch(() => [])
   ]);
   if (version !== authVersion) return;
   setHealth('Database', true, `Read at ${new Date().toLocaleTimeString()} in ${Math.round(performance.now() - t0)} ms.`);
@@ -396,6 +406,7 @@ async function loadAll() {
   // Reply checks are diagnostic information. The database tag view defines the stage.
   replyStatus = new Map(statuses.map(s => [`${s.account_id}-${s.member_id}`, s]));
   nextActions = new Map(actions.filter(a => OPEN_ACTION.includes(a.status)).map(a => [a.person_id, a]));
+  owners = new Map(ownerRows.map(p => [p.id, p.owner]));
   leads = rows.map(toBainLead).sort((a, b) => a.name.localeCompare(b.name));
   directoryAvailable = hasDirectory;
   $('list-scope').hidden = !hasDirectory;
@@ -507,7 +518,7 @@ function buildFilters() {
     sel.innerHTML = `<option value="">${first}</option>` + [...new Set(values.filter(Boolean))].sort().map(v => `<option>${esc(v)}</option>`).join('');
     sel.value = keep;
   };
-  fill('f-account', leads.map(l => l.account), 'All accounts');
+  fill('f-account', leads.map(l => l.owner), 'All owners');
   fill('f-label', leads.flatMap(l => l.label.split(', ')), 'All labels');
 }
 function searchText() {
@@ -638,7 +649,7 @@ function filtered(ignoreStage) {
     (ignoreStage || !stageFilter || l.tags.includes(stageFilter)) && statusOk(l) &&
     actionOk(l) &&
     (!countrySelection.size || countrySelection.has(l.country)) &&
-    (!q || l.hay.includes(q)) && (!a || l.account === a) && (!lb || l.label.split(', ').includes(lb)) &&
+    (!q || l.hay.includes(q)) && (!a || l.owner === a) && (!lb || l.label.split(', ').includes(lb)) &&
     (!$('f-replied').checked || l.replied) && (!$('f-reply').checked || l.leadLast) && (!$('f-us').checked || l.usLast));
 }
 function leadCell(l) {
@@ -665,7 +676,7 @@ function nextActionCell(l) {
 }
 function actionHead(a) {
   return `<span class="tag pen">${esc(ACTION_NAMES[a.type] || a.type)}</span>
-    <span class="tag${a.status === 'approved' ? ' mark' : ''}">${esc(a.status)}</span>
+    <span class="tag${['approved', 'sending'].includes(a.status) ? ' mark' : ''}">${esc(a.status)}</span>
     <span class="mono dim nowrap">${a.type === 'wait' ? 'until' : 'from'} ${esc(day(a.due_at))}</span>`;
 }
 /* ---------- approval of a send_message (crm.set_send_approval in next-actions.sql) ----------
@@ -673,6 +684,8 @@ function actionHead(a) {
 // Edit (send_message) and Write message (human_review) use crm.edit_message. They show in the table and in the card.
 function approvalButtons(a) {
   if (!a || !OPEN_ACTION.includes(a.status)) return '';
+  // sending: the automation sends the message now. No button can change it.
+  if (a.status === 'sending') return `<div class="reason">The automation sends this message now. If it stays in sending, read the conversation in LinkedIn.</div>`;
   const buttons = [];
   if (a.type === 'send_message') {
     const on = a.status === 'proposed';
@@ -814,7 +827,7 @@ async function setApproval(id, approve, button) {
 const COLUMNS = [
   {k: 'name', title: 'Lead', on: true, td: l => `<td class="lead-cell"><div class="nm">${esc(l.name)}</div>${l.company ? `<div class="co">${esc(l.company)}</div>` : ''}<div class="sub">${esc(l.headline)}</div></td>`},
   {k: 'plainId', title: 'LinkedIn Plain ID', on: true, td: l => `<td class="mono nowrap">${l.plainId !== '' ? esc(l.plainId) : '<span class="dim">none</span>'}</td>`},
-  {k: 'account', title: 'Account', on: true, td: l => `<td>${esc(l.account)}</td>`},
+  {k: 'owner', title: 'Owner', on: true, td: l => `<td>${esc(l.owner)}</td>`},
   {k: 'country', title: 'Country', on: false, td: l => `<td>${esc(countryLabel(l.country))}</td>`},
   {k: 'label', title: 'Label', on: false, td: l => `<td><span class="tag">${esc(l.label)}</span></td>`},
   {k: 'connected', title: 'Connected', on: true, td: l => `<td class="mono nowrap">${l.connected ? esc(day(l.connected)) : '<span class="dim">-</span>'}</td>`},
@@ -928,7 +941,7 @@ function activeFilters() {
   const q = $('q').value.trim(), a = $('f-account').value, lb = $('f-label').value, st = $('f-status');
   return [
     q ? `Search "${q}"` : '',
-    a ? `Account: ${a}` : '',
+    a ? `Owner: ${a}` : '',
     lb ? `Label: ${lb}` : '',
     st.value ? `Status: ${st.options[st.selectedIndex].text}` : '',
     stageFilter ? `Tag: ${stageFilter}` : '',
@@ -1006,7 +1019,7 @@ function profileSection(l) {
     ['Public profile', yes(p.is_public_profile)],
     ['Public ID', `<span class="mono">${esc(p.linkedin_public_id)}</span>`], ['Plain ID', `<span class="mono">${esc(l.plainId)}</span>`]]);
   const kanbox = dl([
-    ['Account', esc(l.account)], ['Label', esc(l.label)], ['Kanbox step', esc(m.step_name)],
+    ['Owner', esc(l.owner)], ['Label', esc(l.label)], ['Kanbox step', esc(m.step_name)],
     ['Invited', esc([day(m.invited_at), m.invitation_type ? m.invitation_type.toLowerCase() : ''].filter(Boolean).join(', '))],
     ['Connected', esc(day(m.connected_at))], ['Starred', yes(m.is_starred)], ['Kanbox notes', m.notes_count ? esc(m.notes_count) : '']]) + txt(m.invitation_message);
   const logo = /^https?:\/\//i.test(p.company_logo || '') ? `<img class="logo" src="${esc(p.company_logo)}" alt="" onerror="this.remove()">` : '';
@@ -1026,7 +1039,7 @@ function nextActionSection(l) {
   if (!a) return stop;
   return stop + `<div class="sec"><div class="h">NEXT ACTION #${esc(a.id)}, created ${esc(time16(a.created_at))} UTC by ${esc(a.created_by)}</div>
     ${actionHead(a)}${a.reason ? `<div class="reason">Reason: ${esc(a.reason)}</div>` : ''}
-    ${a.text ? `<div class="msg me proposed"><div class="at">${a.status === 'approved' ? 'Approved message' : 'Proposed message'}</div>${esc(a.text)}</div>` : ''}
+    ${a.text ? `<div class="msg me proposed"><div class="at">${a.status === 'sending' ? 'Message in sending' : a.status === 'approved' ? 'Approved message' : 'Proposed message'}</div>${esc(a.text)}</div>` : ''}
     <div style="text-align:right">${approvalButtons(a)}</div></div>`;
 }
 function renderConv(l) {
