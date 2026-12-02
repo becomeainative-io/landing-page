@@ -252,12 +252,15 @@ function setBainStages(definitions) {
 const tagRank = tag => TAG_WEIGHT.get(tag) ?? -Infinity;
 const sortedTags = tags => [...new Set(tags)].sort((a, b) => (tagRank(b) - tagRank(a)) || a.localeCompare(b));
 /* crm.next_actions (next-actions.sql): each person has at most one open action.
-   Statuses: proposed, approved and sending are open. done, canceled and failed are closed.
-   sending: bain send approved messages sends the message now. Nobody can change it (send-approved-messages.sql). */
-const OPEN_ACTION = ['proposed', 'approved', 'sending'];
+   Statuses: proposed, approved, approved_retry and sending are open. done, canceled and failed are closed.
+   approved_retry: an approved send_message that is the one automatic retry of a failed send, after 3 hours (approved-retry.sql).
+   sending: bain send approved messages sends the message now. Nobody can change it (send-approved-messages.sql).
+   The same lists are crm.action_open_statuses() and crm.action_send_statuses() in the database. */
+const OPEN_ACTION = ['proposed', 'approved', 'approved_retry', 'sending'];
+const SEND_ACTION = ['approved', 'approved_retry'];
 // The dropdown of the Next Action column: a type, or a type and a status ("send_message:proposed").
 const ACTION_FILTERS = [['send_message:proposed', 'Send message, proposed'], ['send_message:approved', 'Send message, approved'],
-  ['send_message:sending', 'Send message, sending'],
+  ['send_message:approved_retry', 'Send message, retry'], ['send_message:sending', 'Send message, sending'],
   ['send_message', 'Send message, all'], ['wait', 'Wait'], ['human_review', 'Human review'], ['none', 'No action']];
 const ACTION_NAMES = {send_message: 'Send message', wait: 'Wait', human_review: 'Human review'};
 const ACTION_COLUMNS = 'id,person_id,type,status,due_at,text,reason,created_by,created_at';
@@ -729,11 +732,11 @@ function nextActionCell(l) {
 }
 function actionHead(a) {
   return `<span class="tag pen">${esc(ACTION_NAMES[a.type] || a.type)}</span>
-    <span class="tag${['approved', 'sending'].includes(a.status) ? ' mark' : ''}">${esc(a.status)}</span>
+    <span class="tag${[...SEND_ACTION, 'sending'].includes(a.status) ? ' mark' : ''}">${esc(a.status === 'approved_retry' ? 'approved, retry' : a.status)}</span>
     <span class="mono dim nowrap">${a.type === 'wait' ? 'until' : 'from'} ${esc(day(a.due_at))}</span>`;
 }
 /* ---------- approval of a send_message (crm.set_send_approval in next-actions.sql) ----------
-   proposed gives the button Approve. approved gives the button Unapprove, which sets proposed again. */
+   proposed gives the button Approve. approved and approved_retry give the button Unapprove, which sets proposed again. */
 // Edit (send_message) and Write message (human_review) use crm.edit_message. They show in the table and in the card.
 function approvalButtons(a) {
   if (!a || !OPEN_ACTION.includes(a.status)) return '';
@@ -1152,7 +1155,7 @@ function nextActionSection(l) {
   if (!a) return stop;
   return stop + `<div class="sec"><div class="h">NEXT ACTION #${esc(a.id)}, created ${esc(time16(a.created_at))} UTC by ${esc(a.created_by)}</div>
     ${actionHead(a)}${a.reason ? `<div class="reason">Reason: ${esc(a.reason)}</div>` : ''}
-    ${a.text ? `<div class="msg me proposed"><div class="at">${a.status === 'sending' ? 'Message in sending' : a.status === 'approved' ? 'Approved message' : 'Proposed message'}</div>${esc(a.text)}</div>` : ''}
+    ${a.text ? `<div class="msg me proposed"><div class="at">${a.status === 'sending' ? 'Message in sending' : a.status === 'approved' ? 'Approved message' : a.status === 'approved_retry' ? 'Approved message, automatic retry' : 'Proposed message'}</div>${esc(a.text)}</div>` : ''}
     <div style="text-align:right">${approvalButtons(a)}</div></div>`;
 }
 function renderConv(l) {
