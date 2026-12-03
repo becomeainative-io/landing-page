@@ -349,36 +349,32 @@ resetHealth();
 
 /* ---------- read the database ---------- */
 // The REST API gives at most 1000 rows in one answer, so the page reads in pages.
-// The first read uses `pages` requests per batch. A later read uses the last page count as a hint.
+// A view calculates all its rows again for each page. Thus the page sends the requests for all pages at the same time:
+// `pages` for the first read, then the number of pages of the last read of this view.
 // If the last page of a batch is full, the page sends the next batch.
 const REST_PAGE = 1000;
-const LEAD_PARALLEL_PAGES = 20;
 const pageHints = new Map();
-async function readAll(view, select, order, filter, pages = 1, maxPages = Infinity) {
+async function readAll(view, select, order, filter, pages = 1) {
   const version = authVersion;
-  const expectedPages = pageHints.get(view) || 0;
-  const batch = Math.min(maxPages, Math.max(pages, expectedPages));
+  const batch = Math.max(pages, pageHints.get(view) || 1);
   const out = [];
-  for (let first = 0; ; ) {
+  for (let first = 0; ; first += batch) {
     if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
-    const remaining = expectedPages - first;
-    const requests = remaining > 0 && first > 0 ? Math.min(batch, remaining) : batch;
-    const results = await Promise.all(Array.from({length: requests}, (_, i) => {
+    const results = await Promise.all(Array.from({length: batch}, (_, i) => {
       const from = (first + i) * REST_PAGE;
       let q = sb.from(view).select(select).range(from, from + REST_PAGE - 1);
       if (filter) q = filter(q);
       for (const o of order) q = q.order(o);
       return timed(`${view}, rows ${from}-${from + REST_PAGE - 1}`, q);
     }));
-    for (const {data, error} of results) {
-      if (error) throw dbError(error);
+    for (const {error} of results) if (error) throw dbError(error);
+    for (const {data} of results) {
       out.push(...data);
       if (data.length < REST_PAGE) {
         pageHints.set(view, Math.floor(out.length / REST_PAGE) + 1);
         return out;
       }
     }
-    first += requests;
   }
 }
 function dbError(e) {
@@ -433,11 +429,12 @@ async function loadAll(teamCheck = Promise.resolve()) {
     }
   };
   let hasDirectory = true;
+  // About 1,400 BAIN leads on 1 Dec 2026: 2 pages for the lead list and the reply checks.
   const reads = Promise.all([
-    checkedRead('Lead list', 'crm_bain_leads', BAIN_COLUMNS, ['person_id'], null, LEAD_PARALLEL_PAGES, LEAD_PARALLEL_PAGES).catch(e => {
+    checkedRead('Lead list', 'crm_bain_leads', BAIN_COLUMNS, ['person_id'], null, 2).catch(e => {
       if (e.code !== 'PGRST205' && e.code !== '42P01') throw e;
       hasDirectory = false;
-      return checkedRead('Lead list', 'crm_leads', BAIN_COLUMNS.replace(',country,', ','), ['person_id'], null, LEAD_PARALLEL_PAGES, LEAD_PARALLEL_PAGES);
+      return checkedRead('Lead list', 'crm_leads', BAIN_COLUMNS.replace(',country,', ','), ['person_id'], null, 2);
     }),
     readAll('sync_runs', 'id,source,account_id,status,finished_at,error', ['id']),
     checkedRead('Reply checks', 'crm_lead_status', 'account_id,member_id,linkedin_plain_id,tags,stopped,decision,reason,lead_words,checked_at,n8n_execution_id', ['account_id', 'member_id'], null, 2),
