@@ -63,10 +63,26 @@ main{padding:0 clamp(16px,4vw,48px) 48px}
 input,select,textarea{font:inherit;border:1px solid var(--rule-strong);padding:7px 10px;background:var(--paper);color:var(--ink)}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--pen);outline-offset:-1px}
 .filters input[type=search]{flex:1 1 220px;min-width:0}
-.source-nav{display:flex;flex-wrap:wrap;gap:4px 12px;align-self:stretch}
+.source-nav{display:flex;flex-wrap:wrap;gap:4px 10px;align-self:stretch}
+.source-nav-group{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.source-nav-group+.source-nav-group{border-inline-start:1px solid var(--rule-strong);padding-inline-start:10px}
 .source-nav button{min-height:44px;padding:8px 12px;border:0;border-bottom:3px solid transparent;background:var(--paper);color:var(--muted)}
 .source-nav [aria-pressed=true]{border-bottom-color:var(--pen);color:var(--ink);font-weight:700}
-#source-report{padding:28px 0 24px}
+#source-report,#activity{padding:28px 0 24px}
+#activity .report-head{margin-bottom:16px}
+.activity-search{flex-wrap:wrap;display:flex;align-items:center;gap:8px;flex:0 1 540px}
+.activity-search input{flex:1 1 210px;min-width:0}
+.activity-search :is(input,select){min-height:44px}
+.activity-search select{max-width:100%}
+.activity-table{min-width:780px}
+.activity-table th button{border:0;background:transparent;color:inherit;padding:0;text-align:left;font:inherit;white-space:nowrap}
+.activity-table th[aria-sort] button{color:var(--pen)}
+.activity-table .activity-lead{border:0;background:transparent;color:var(--pen);padding:0;text-align:left;text-decoration:underline}
+.activity-table td:last-child{width:34%;min-width:220px}
+.activity-detail{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.activity-detail summary{cursor:pointer;color:var(--pen)}
+.activity-detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;background:var(--desk);padding:8px;font:12px/1.45 "IBM Plex Mono",monospace}
+@media(max-width:640px){.source-nav button{padding-inline:8px}.source-nav{gap:4px 8px}.source-nav-group+.source-nav-group{padding-inline-start:8px}}
 .report-head,.report-tools,.report-heading{display:flex;align-items:end;justify-content:space-between;gap:12px 24px;flex-wrap:wrap}
 .report-head{margin-bottom:20px}
 .report-head h2{margin:0;font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-.04em}
@@ -210,12 +226,18 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
 <body>
 <header>
   <h1>BAIN <span class="hand">CRM2</span></h1>
-  <nav class="source-nav" id="source-nav" aria-label="CRM sources" hidden>
-    <button class="btn" type="button" data-source="crm" aria-controls="contacts" aria-pressed="true">CRM</button>
-    <button class="btn" type="button" data-source="linkedin" aria-controls="source-report" aria-pressed="false">LinkedIn Analytics</button>
-    <button class="btn" type="button" data-source="stripe" aria-controls="source-report" aria-pressed="false">Stripe Analytics</button>
-    <button class="btn" type="button" data-source="tally" aria-controls="source-report" aria-pressed="false">Tally Analytics</button>
-    <button class="btn" type="button" data-source="website" aria-controls="source-report" aria-pressed="false">Website Analytics</button>
+  <nav class="source-nav" id="source-nav" aria-label="CRM navigation" hidden>
+    <div class="source-nav-group" role="group" aria-label="CRM records">
+      <button class="btn" type="button" data-source="crm" aria-controls="contacts" aria-pressed="true">CRM</button>
+      <button class="btn" type="button" data-source="actions" aria-controls="activity" aria-pressed="false">Actions</button>
+      <button class="btn" type="button" data-source="events" aria-controls="activity" aria-pressed="false">Events</button>
+    </div>
+    <div class="source-nav-group" role="group" aria-label="Analytics">
+      <button class="btn" type="button" data-source="linkedin" aria-controls="source-report" aria-pressed="false">LinkedIn</button>
+      <button class="btn" type="button" data-source="stripe" aria-controls="source-report" aria-pressed="false">Stripe</button>
+      <button class="btn" type="button" data-source="tally" aria-controls="source-report" aria-pressed="false">Tally</button>
+      <button class="btn" type="button" data-source="website" aria-controls="source-report" aria-pressed="false">Website</button>
+    </div>
   </nav>
   <div class="health" id="health">
     <button class="btn" id="health-button" type="button" aria-controls="health-popup" aria-expanded="false" data-failed="true">Health: Failed</button>
@@ -255,6 +277,26 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
     <p style="margin-top:16px"><button class="btn primary" id="retry">Try again</button></p>
   </section>
   <section id="app" hidden>
+    <section id="activity" aria-labelledby="activity-title" hidden>
+      <div class="report-head">
+        <h2 id="activity-title">Actions</h2>
+        <form class="activity-search" id="activity-search-form" role="search">
+          <input type="search" id="activity-query" aria-label="Search records" placeholder="ID, lead name, or text" maxlength="250">
+          <select id="activity-field" aria-label="Search field">
+            <option value="all">All fields</option>
+            <option value="id">Record ID</option>
+            <option value="person_id">Lead ID or PID</option>
+            <option value="name">Lead name</option>
+            <option value="text">Text</option>
+          </select>
+        </form>
+      </div>
+      <p class="report-note" id="activity-status" role="status"></p>
+      <div class="wrap" id="activity-table-wrap"><table class="report-table activity-table" aria-labelledby="activity-title">
+        <thead id="activity-head"></thead><tbody id="activity-rows"></tbody>
+      </table></div>
+      <div class="pager" id="activity-pager"></div>
+    </section>
     <section id="source-report" aria-labelledby="report-title" hidden>
       <div class="report-head">
         <div><h2 id="report-title">LinkedIn</h2><p class="report-note" id="report-description"></p></div>
@@ -1176,7 +1218,7 @@ function renderSource(data, bounds) {
   $('report-content').hidden = false;
 }
 async function loadReport() {
-  if (!crmReady || reportSource === 'crm') return;
+  if (!crmReady || !Object.hasOwn(REPORTS, reportSource)) return;
   const source = reportSource, version = authVersion, request = ++reportRequest;
   const period = $('report-period').value || '30', bounds = reportBounds(period);
   // Tally includes partial submissions without a submitted_at date. Reuse the full read for each period.
@@ -1203,14 +1245,138 @@ async function loadReport() {
     $('retry-report').onclick = loadReport;
   }
 }
-// The CRM page is the list of contacts with their next actions. The other pages are the analytics of the sources.
-function selectReport(source) {
+const ACTIVITY_PAGE = 50;
+const ACTIVITY = {
+  actions: {title: 'Actions', id: 'Action ID', status: 'Status', time: 'Created (UTC)', details: 'Message and reason'},
+  events: {title: 'Events', id: 'Event ID', status: 'Scope', time: 'Occurred (UTC)', details: 'Event data'}
+};
+const activityViews = new Map();
+let activityRequest = 0, activityTimer;
+
+function activityView(source) {
+  if (!activityViews.has(source)) activityViews.set(source, {query: '', field: 'all', sort: 'id', ascending: false, page: 0});
+  return activityViews.get(source);
+}
+function renderActivityHead() {
+  const config = ACTIVITY[reportSource], state = activityView(reportSource);
+  const columns = [['id', config.id], ['name', 'Lead'], ['person_id', 'Lead ID'], ['type', 'Type'],
+    ['status', config.status], ['occurred_at', config.time], ['actor', 'Actor'], ['details', config.details]];
+  $('activity-head').innerHTML = '<tr>' + columns.map(([key, title]) => {
+    const sorted = state.sort === key;
+    const direction = state.ascending ? 'ascending' : 'descending';
+    const arrow = state.ascending ? '↑' : '↓';
+    return `<th scope="col"${sorted ? ` aria-sort="${direction}"` : ''}><button type="button" data-activity-sort="${key}">
+      ${title}${sorted ? ` <span aria-hidden="true">${arrow}</span>` : ''}</button></th>`;
+  }).join('') + '</tr>';
+}
+function activityDetails(record, isAction) {
+  const text = isAction ? record.message || record.reason : record.reason || record.data?.text || record.data?.message;
+  const data = isAction ? [record.message, record.reason].filter(Boolean).join('\n\n') : JSON.stringify(record.data ?? {}, null, 2);
+  if (!data) return '—';
+  const preview = String(text || (isAction ? '' : JSON.stringify(record.data ?? {}))).trim();
+  if (isAction && (!record.message || !record.reason) && preview.length < 150) return `<p class="activity-detail">${esc(preview)}</p>`;
+  return `<details class="activity-detail"><summary>${esc(trunc(preview, 150))}</summary><pre>${esc(data)}</pre></details>`;
+}
+function renderActivityRows(rows, state, isAction) {
+  const shown = rows.slice(0, ACTIVITY_PAGE), from = state.page * ACTIVITY_PAGE;
+  $('activity-rows').innerHTML = shown.map(row => `<tr>
+    <td class="mono nowrap">#${esc(row.id)}</td>
+    <td><button class="activity-lead" type="button" data-report-person="${esc(row.person_id)}">${esc(row.name || `Person ${row.person_id}`)}</button></td>
+    <td class="mono">${esc(row.person_id)}</td>
+    <td>${esc(isAction ? ACTION_NAMES[row.type] || row.type : row.type)}</td>
+    <td>${esc(row.status || '—')}</td><td class="mono">${esc(eventTime(row.occurred_at))}</td>
+    <td>${esc(row.actor || '—')}</td><td>${activityDetails(row, isAction)}</td>
+  </tr>`).join('');
+  $('activity-status').textContent = shown.length ? `Records ${number(from + 1)}–${number(from + shown.length)}` : 'No records match this search.';
+  $('activity-table-wrap').hidden = !shown.length;
+  $('activity-pager').innerHTML = state.page || rows.length > ACTIVITY_PAGE ? `
+    <button class="btn" type="button" data-activity-page="-1"${state.page ? '' : ' disabled'}>Previous</button>
+    <span class="mono">Page ${number(state.page + 1)}</span>
+    <button class="btn" type="button" data-activity-page="1"${rows.length > ACTIVITY_PAGE ? '' : ' disabled'}>Next</button>` : '';
+}
+async function loadActivity(focusPage) {
+  clearTimeout(activityTimer);
+  const source = reportSource;
+  if (!crmReady || !Object.hasOwn(ACTIVITY, source)) return;
+  const version = authVersion, request = ++activityRequest, state = activityView(source);
+  $('activity-status').textContent = 'Reading records…';
+  $('activity').setAttribute('aria-busy', 'true');
+  $('activity-table-wrap').hidden = false;
+  $('activity-rows').replaceChildren();
+  $('activity-pager').replaceChildren();
+  try {
+    const {data, error} = await sb.rpc('read_activity', {
+      p_kind: source, p_search: state.query, p_field: state.field, p_sort: state.sort,
+      p_ascending: state.ascending, p_offset: state.page * ACTIVITY_PAGE, p_limit: ACTIVITY_PAGE + 1
+    });
+    if (version !== authVersion || request !== activityRequest || source !== reportSource) return;
+    if (error) throw dbError(error);
+    if (!data.length && state.page) { state.page--; return loadActivity(focusPage); }
+    renderActivityRows(data, state, source === 'actions');
+    if (focusPage) ($('activity-pager').querySelector(`[data-activity-page="${focusPage}"]:enabled`) ||
+      $('activity-pager').querySelector('button:enabled') || $('activity-query')).focus();
+  } catch (error) {
+    if (version !== authVersion || request !== activityRequest || source !== reportSource) return;
+    $('activity-status').textContent = `The CRM cannot read these records. ${error.message}`;
+    $('activity-pager').innerHTML = '<button class="btn" type="button" id="activity-retry">Try again</button>';
+    $('activity-retry').onclick = () => void loadActivity();
+  } finally {
+    if (request === activityRequest) $('activity').removeAttribute('aria-busy');
+  }
+}
+function changeActivitySearch(delay = 0) {
+  const state = activityView(reportSource);
+  state.query = $('activity-query').value.trim();
+  state.field = $('activity-field').value;
+  state.page = 0;
+  activityRequest++;
+  clearTimeout(activityTimer);
+  if (delay) {
+    $('activity-pager').replaceChildren();
+    activityTimer = setTimeout(() => void loadActivity(), delay);
+  }
+  else void loadActivity();
+}
+$('activity-query').oninput = () => changeActivitySearch(250);
+$('activity-field').onchange = () => changeActivitySearch();
+$('activity-search-form').onsubmit = e => { e.preventDefault(); changeActivitySearch(); };
+$('activity-head').onclick = e => {
+  const key = e.target.closest('button')?.dataset.activitySort;
+  if (!key) return;
+  const state = activityView(reportSource);
+  state.ascending = key === state.sort ? !state.ascending : !['id', 'occurred_at'].includes(key);
+  state.sort = key;
+  state.page = 0;
+  renderActivityHead();
+  $('activity-head').querySelector(`[data-activity-sort="${key}"]`).focus();
+  void loadActivity();
+};
+$('activity-pager').onclick = e => {
+  const step = Number(e.target.closest('button')?.dataset.activityPage);
+  if (!step) return;
+  activityView(reportSource).page += step;
+  void loadActivity(step);
+};
+
+function selectView(source) {
   reportSource = source;
-  const crm = source === 'crm';
-  $('contacts').hidden = !crm;
-  $('source-report').hidden = crm;
+  reportRequest++;
+  activityRequest++;
+  clearTimeout(activityTimer);
+  $('contacts').hidden = source !== 'crm';
+  $('activity').hidden = !Object.hasOwn(ACTIVITY, source);
+  $('source-report').hidden = !Object.hasOwn(REPORTS, source);
   for (const button of $('source-nav').querySelectorAll('[data-source]')) button.setAttribute('aria-pressed', String(button.dataset.source === source));
-  if (crm) return;
+  if (source === 'crm') return;
+  if (Object.hasOwn(ACTIVITY, source)) {
+    const state = activityView(source);
+    $('activity-title').textContent = ACTIVITY[source].title;
+    $('activity-query').value = state.query;
+    $('activity-field').value = state.field;
+    renderActivityHead();
+    void loadActivity();
+    return;
+  }
   const config = REPORTS[source];
   $('report-title').textContent = config.title;
   $('report-description').textContent = config.description;
@@ -1219,11 +1385,20 @@ function selectReport(source) {
   reportPage = 0;
   void loadReport();
 }
+function viewFromHash() {
+  const source = location.hash.slice(1);
+  return Object.hasOwn(ACTIVITY, source) || Object.hasOwn(REPORTS, source) ? source : 'crm';
+}
 $('source-nav').addEventListener('click', e => {
   const source = e.target.closest('[data-source]')?.dataset.source;
   if (!source || source === reportSource || !crmReady) return;
   closePanel();
-  selectReport(source);
+  history.pushState(null, '', source === 'crm' ? location.pathname + location.search : `#${source}`);
+  selectView(source);
+});
+window.addEventListener('hashchange', () => {
+  const source = viewFromHash();
+  if (crmReady && source !== reportSource) { closePanel(); selectView(source); }
 });
 $('report-period').onchange = () => { reportPage = 0; void loadReport(); };
 $('report-group').onchange = e => {
@@ -1239,19 +1414,23 @@ $('ledger-pager').addEventListener('click', e => {
   renderLedger();
   ($('ledger-pager').querySelector(`[data-ledger-step="${step}"]:enabled`) || $('ledger-pager').querySelector('button:enabled'))?.focus();
 });
-// A person or a lead in a report opens the card of the lead.
+// The record tables use the same contact card as the CRM list.
 let contactLookup = 0;
-$('source-report').addEventListener('click', async e => {
+async function openRecordContact(e) {
   const button = e.target.closest('button');
   if (!button) return;
   const {reportPerson: person, reportLinkedin: linkedinId, leadId} = button.dataset;
   if (leadId) { const lead = leads.find(l => l.id === leadId); if (lead) openLead(lead.id, lead); return; }
   if (!person && !linkedinId) return;
   const version = authVersion, request = ++contactLookup, source = reportSource;
+  const open = lead => {
+    if (Object.hasOwn(ACTIVITY, source)) tab = source;
+    openLead(lead.id, lead);
+  };
   button.disabled = true;
   try {
     const known = leads.find(l => person ? String(l.personId) === String(person) : String(l.plainId) === String(linkedinId));
-    if (known) { openLead(known.id, known); return; }
+    if (known) { open(known); return; }
     const column = person ? 'person_id' : 'linkedin_plain_id';
     const value = person || linkedinId;
     const {data, error} = await sb.from('crm_contact_directory').select('person_id,account_id,member_id,linkedin_plain_id,account,name,headline,company,picture,linkedin_public_id,country')
@@ -1259,12 +1438,13 @@ $('source-report').addEventListener('click', async e => {
     if (version !== authVersion || request !== contactLookup || source !== reportSource) return;
     if (error) throw dbError(error);
     if (!data) throw new Error('No contact matches this record.');
-    const lead = toBainLead(data);
-    openLead(lead.id, lead);
+    open(toBainLead(data));
   } catch (error) {
     if (version === authVersion && request === contactLookup && source === reportSource) alert(error.message);
   } finally { button.disabled = false; }
-});
+}
+$('source-report').addEventListener('click', openRecordContact);
+$('activity-rows').addEventListener('click', openRecordContact);
 
 function toLead(r) {
   const l = {
@@ -1347,8 +1527,11 @@ async function loadAll() {
   $('start').hidden = true; $('app').hidden = false; $('act').hidden = false;
   $('source-nav').hidden = false;
   reportCache.clear();
+  const firstLoad = !crmReady;
   crmReady = true;
-  void loadReport();
+  if (firstLoad) selectView(viewFromHash());
+  else if (Object.hasOwn(ACTIVITY, reportSource)) void loadActivity();
+  else void loadReport();
   allCountries = null;
   buildFilters();
   if (listScope === 'all') { renderCountryOptions(); void loadCountries(); queueContactSearch(); }
@@ -1396,6 +1579,10 @@ function clearCRM() {
   loadTimes = null;
   $('crm-loading').hidden = true;
   crmReady = false; reportRequest++; reportCache.clear(); reportFilters.clear();
+  clearTimeout(activityTimer); activityRequest++; activityViews.clear();
+  $('activity').hidden = true; $('activity').removeAttribute('aria-busy');
+  $('activity-query').value = ''; $('activity-field').value = 'all';
+  for (const id of ['activity-head', 'activity-rows', 'activity-status', 'activity-pager']) $(id).replaceChildren();
   $('source-nav').hidden = true; $('report-content').hidden = true; $('report-status').innerHTML = '';
   leads = []; current = null;
   activeCard = null; contactRows = []; contactRequest++; allCountries = null; countryRequest = null;
