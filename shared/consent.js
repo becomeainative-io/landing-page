@@ -130,8 +130,10 @@
       var lid = q.get("linkedin-id") || "";
       var hasPid = PID_RE.test(pid), hasLid = LID_RE.test(lid);
       if (hasPid || hasLid) {
-        // A new link replaces the old identity and the old parameters.
-        ctx = { p: otherParams(q) };
+        // A link of the same person adds its parameters to the saved ones (so utm_* from the first page stay). A link of
+        // another person replaces the identity and the parameters.
+        var same = hasPid ? ctx.pid === pid : ctx.lid === lid;
+        ctx = { p: Object.assign({}, same && ctx.p && typeof ctx.p === "object" ? ctx.p : {}, otherParams(q)) };
         if (hasPid) ctx.pid = pid;
         if (hasLid) ctx.lid = lid;
         writeCtx(ctx);
