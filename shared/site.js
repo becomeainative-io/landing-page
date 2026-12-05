@@ -28,10 +28,15 @@
   var bfActive = now < BF_END;
   if (!bfActive) document.documentElement.classList.remove("bf");
 
-  // ---------- Pass linkedin-id and source to the quiz and the research page ----------
+  // ---------- Pass pid, linkedin-id and source to the quiz and the research page ----------
+  // pid is the public ID of the person (5 Dec 2026). linkedin-id is the old link and still works.
+  var PID_OK = /^[a-z0-9]{12}$/;
+  var pidParam = (params.get("pid") || "").toLowerCase();
+  if (!PID_OK.test(pidParam)) pidParam = "";
   var passLinks = document.querySelectorAll("[data-pass-params]");
   for (var j = 0; j < passLinks.length; j++) {
     var url = new URL(passLinks[j].getAttribute("href"), location.href);
+    if (pidParam) url.searchParams.set("pid", pidParam);
     if (params.get("linkedin-id")) url.searchParams.set("linkedin-id", params.get("linkedin-id"));
     if (params.get("source")) url.searchParams.set("source", params.get("source"));
     passLinks[j].setAttribute("href", url.origin === location.origin ? url.pathname + url.search + url.hash : url.toString());
@@ -63,7 +68,7 @@
   }
 
   // ---------- Tally form ----------
-  // Pass cohort, linkedin-id, source and promo from the page to Tally.
+  // Pass cohort, pid, linkedin-id, source and promo from the page to Tally.
   // After the form, Tally redirects (Redirect on completion) to the Stripe Payment Link with
   // prefilled_promo_code={promo}, prefilled_email={email} and client_reference_id={linkedin-id}.
   // promo is BLACKFRIDAY50 only while bfActive, so after Sat 12 Dec the link has no code.
@@ -73,8 +78,12 @@
   var src = new URL(frame.getAttribute("data-tally-src"));
   src.searchParams.set("cohort", String(COHORT));
   src.searchParams.set("source", params.get("source") || "website");
+  if (pidParam) src.searchParams.set("pid", pidParam);
   var linkedinId = params.get("linkedin-id");
   if (linkedinId && /^[A-Za-z0-9_-]+$/.test(linkedinId)) src.searchParams.set("linkedin-id", linkedinId);
+  // ref is the one ID for the Stripe redirect (client_reference_id): the pid, or the old linkedin-id.
+  var refId = pidParam || (linkedinId && /^[A-Za-z0-9_-]+$/.test(linkedinId) ? linkedinId : "");
+  if (refId) src.searchParams.set("ref", refId);
   if (bfActive) src.searchParams.set("promo", "BLACKFRIDAY50");
   frame.setAttribute("data-tally-src", src.toString());
   function loadTally() {

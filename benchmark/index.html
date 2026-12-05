@@ -20,7 +20,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&family=Caveat:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <!-- Google Analytics 4 + cookie consent of the website (gtag.js loads only after Accept). Works only on becomeainative.io -->
 <link rel="stylesheet" href="/shared/consent.css">
-<script src="/shared/consent.js?v=4"></script>
+<script src="/shared/consent.js?v=6"></script>
 <style>
 :root{--paper:#FFFFFF;--desk:#F4F5F7;--ink:#111111;--muted:#4A4E5A;--struck:#8A8F99;--rule:#DADDE3;--rule-strong:#B5B9C2;--pen:#1A4DFF;--marker:#F6E94A;
 --font-body:'Schibsted Grotesk',system-ui,sans-serif;--font-hand:'Caveat',cursive;--font-mono:'IBM Plex Mono',ui-monospace,monospace;--gut:clamp(16px,4vw,48px)}
@@ -242,9 +242,9 @@ table{border-collapse:collapse;width:100%}
 <nav class="footer__links label" aria-label="Footer"><a href="https://www.linkedin.com/in/vadym-klymov/" rel="noopener" target="_blank">Connect on LinkedIn</a><a href="https://becomeainative.io/privacy/" target="_blank" rel="noopener">Privacy</a><a href="https://becomeainative.io/terms-and-refunds/" target="_blank" rel="noopener">Terms and refunds</a></nav>
 </div></footer>
 <script>
-/* Give the linkedin-id of the page address to the quiz links. */
-(function(){try{var id=new URLSearchParams(location.search).get('linkedin-id');if(!id)return;
-document.querySelectorAll('a.js-quiz').forEach(function(a){var u=new URL(a.href);u.searchParams.set('linkedin-id',id);u.searchParams.set('source','kanbox');a.href=u.toString();});}catch(e){}})();
+/* Give the pid and the linkedin-id of the page address to the quiz links. */
+(function(){try{var q=new URLSearchParams(location.search),id=q.get('linkedin-id'),pid=(q.get('pid')||'').toLowerCase();if(!/^[a-z0-9]{12}$/.test(pid))pid='';if(!id&&!pid)return;
+document.querySelectorAll('a.js-quiz').forEach(function(a){var u=new URL(a.href);if(pid)u.searchParams.set('pid',pid);if(id)u.searchParams.set('linkedin-id',id);u.searchParams.set('source','kanbox');a.href=u.toString();});}catch(e){}})();
 /* Analytics: send a GA4 event for each link click. consent.js sends the events only after Accept.
    quiz_click: a quiz button. privacy_click: the privacy link. link_click: all other links. */
 (function(){document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');
@@ -254,5 +254,5 @@ if(!where){var sec=a.closest('section');var lab=sec&&sec.querySelector('.label')
 var name=a.classList.contains('js-quiz')?'quiz_click':/\/privacy\//.test(a.href)?'privacy_click':'link_click';
 window.gtag('event',name,{link_text:(a.textContent||'').trim().slice(0,100),link_url:a.href,link_location:where,transport_type:'beacon'});},true);})();
 </script>
-<script src="/shared/site.js?v=19"></script>
+<script src="/shared/site.js?v=20"></script>
 </body></html>

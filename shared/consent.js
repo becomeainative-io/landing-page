@@ -1,12 +1,14 @@
 // Become AI Native - Google Analytics 4 behind a cookie consent banner.
 // Privacy-strict: gtag.js is only fetched after the visitor clicks Accept. With no choice or Decline,
 // nothing is requested from Google. Calls to gtag() before that just queue up locally in dataLayer.
+// The same consent turns on the page tracker (end of this file): after Accept, each page that a known person
+// opens sends one "page.opened" event to the CRM. With no choice or Decline, no cookie is set and nothing is sent.
 (function () {
   var GA_ID = "G-DL6QVVYFXH";
   var KEY = "bain_consent"; // "granted" | "denied"
 
-  // Never send a LinkedIn ID to Google: replace its value in every address with "hidden".
-  function hideId(text) { return String(text).replace(/([?&]linkedin-id=)[^&#]*/gi, "$1hidden"); }
+  // Never send a LinkedIn ID or a person ID (pid) to Google: replace its value in every address with "hidden".
+  function hideId(text) { return String(text).replace(/([?&](?:linkedin-id|pid)=)[^&#]*/gi, "$1hidden"); }
 
   window.dataLayer = window.dataLayer || [];
   window.gtag = function () {
@@ -61,7 +63,100 @@
     });
   }
 
-  if (getChoice() === "granted") loadGA();
+  // ---------- Page tracker (CRM page.opened events) ----------
+  // A link that we send has ?pid=<public_id of the person> (the old links have ?linkedin-id=<LinkedIn ID>), and can have
+  // any other parameters, for example source and utm_*. After Accept, the tracker keeps the identity and all parameters
+  // of that link in the cookie bain_ctx (90 days). Each page then sends one event: the identity, all parameters of the
+  // address of this page (params) and the parameters of the first link (ctx). The CRM saves them all.
+  // A visitor without pid or linkedin-id, in the address or in the cookie, is anonymous: the tracker sends nothing.
+  var TRACK_URL = "https://n8n.winwin.travel/webhook/bain-page-event";
+  var CTX_COOKIE = "bain_ctx";
+  var CTX_DAYS = 90;
+  var PID_RE = /^[a-z0-9]{12}$/;
+  var LID_RE = /^[A-Za-z0-9_-]{1,60}$/;
+  var IDENTITY = ["pid", "linkedin-id"];
+
+  function readCtx() {
+    var m = document.cookie.match(new RegExp("(?:^|; )" + CTX_COOKIE + "=([^;]*)"));
+    if (!m) return {};
+    try {
+      var o = JSON.parse(decodeURIComponent(m[1]));
+      return o && typeof o === "object" ? o : {};
+    } catch (e) { return {}; }
+  }
+  function writeCtx(ctx) {
+    var value = encodeURIComponent(JSON.stringify(ctx));
+    if (value.length > 3500) return; // a cookie has a limit of about 4 KB
+    document.cookie = CTX_COOKIE + "=" + value + "; max-age=" + CTX_DAYS * 86400 +
+      "; path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
+  }
+  function clearTracking() {
+    document.cookie = CTX_COOKIE + "=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+    try { sessionStorage.removeItem("bain_visit"); } catch (e) {}
+  }
+
+  // All parameters of an address, without the identity. At most 40 parameters, each value up to 300 characters.
+  function otherParams(q) {
+    var out = {}, n = 0;
+    q.forEach(function (val, key) {
+      if (IDENTITY.indexOf(key) !== -1 || n >= 40) return;
+      if (!(key in out)) n++;
+      out[key] = String(val).slice(0, 300);
+    });
+    return out;
+  }
+
+  // One visit id for each browser tab, and a counter of the pages of the visit.
+  function nextVisit() {
+    var v;
+    try { v = JSON.parse(sessionStorage.getItem("bain_visit")); } catch (e) {}
+    if (!v || !v.id || !(v.seq >= 0)) {
+      var id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + "-" + Math.random().toString(36).slice(2);
+      v = { id: id, seq: 0 };
+    }
+    v.seq += 1;
+    try { sessionStorage.setItem("bain_visit", JSON.stringify(v)); } catch (e) {}
+    return v;
+  }
+
+  var tracked = false;
+  function trackPage() {
+    if (tracked) return;
+    tracked = true;
+    try {
+      var q = new URLSearchParams(location.search);
+      var ctx = readCtx();
+      var pid = (q.get("pid") || "").toLowerCase();
+      var lid = q.get("linkedin-id") || "";
+      var hasPid = PID_RE.test(pid), hasLid = LID_RE.test(lid);
+      if (hasPid || hasLid) {
+        // A new link replaces the old identity and the old parameters.
+        ctx = { p: otherParams(q) };
+        if (hasPid) ctx.pid = pid;
+        if (hasLid) ctx.lid = lid;
+        writeCtx(ctx);
+      }
+      var okPid = ctx.pid && PID_RE.test(ctx.pid), okLid = ctx.lid && LID_RE.test(ctx.lid);
+      if (!okPid && !okLid) return; // anonymous visitor: no cookie, no event
+      var visit = nextVisit();
+      var body = new URLSearchParams();
+      if (okPid) body.set("pid", ctx.pid);
+      if (okLid) body.set("lid", ctx.lid);
+      body.set("visit", visit.id);
+      body.set("seq", String(visit.seq));
+      body.set("path", location.pathname);
+      body.set("params", JSON.stringify(otherParams(q)));
+      body.set("ctx", JSON.stringify(ctx.p && typeof ctx.p === "object" ? ctx.p : {}));
+      if (document.referrer) {
+        try { var r = new URL(document.referrer); body.set("referrer", r.hostname + r.pathname); } catch (e) {}
+      }
+      // A form-encoded body is a simple CORS request: no preflight, and the browser sends it also while the page closes.
+      if (navigator.sendBeacon) navigator.sendBeacon(TRACK_URL, body);
+      else fetch(TRACK_URL, { method: "POST", body: body, keepalive: true });
+    } catch (e) {}
+  }
+
+  if (getChoice() === "granted") { loadGA(); trackPage(); }
 
   // ---------- Banner ----------
   var banner;
@@ -84,7 +179,8 @@
     banner.setAttribute("role", "dialog");
     banner.setAttribute("aria-label", "Cookie consent");
     banner.innerHTML =
-      '<p class="cc-banner__text">We use Google Analytics cookies to understand how visitors use this site. ' +
+      '<p class="cc-banner__text">We use Google Analytics cookies to understand how visitors use this site. If you opened a link that we sent you, ' +
+      'we also use a cookie for 90 days to link the pages that you open to that link. ' +
       'They are only set if you accept. <a href="/privacy/" target="_blank" rel="noopener">Privacy policy</a></p>' +
       '<div class="cc-banner__actions">' +
         '<button type="button" class="cc-btn cc-btn--outline" data-cc="denied">Decline</button>' +
@@ -96,9 +192,11 @@
       saveChoice(choice);
       if (choice === "granted") {
         loadGA();
+        trackPage();
       } else {
         gtag("consent", "update", { analytics_storage: "denied" });
         clearGACookies();
+        clearTracking();
       }
       hideBanner();
     });

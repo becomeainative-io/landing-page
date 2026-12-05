@@ -20,11 +20,12 @@
 <meta name="twitter:image" content="https://becomeainative.io/shared/og/quiz.png">
 <meta name="robots" content="noindex">
 <link rel="canonical" href="https://form.becomeainative.io/quiz">
-<!-- /quiz/ was the old quiz (now in content/sales/quiz-old/ of the main project, not on the website). Send people to the new quiz and keep linkedin-id and source. -->
+<!-- /quiz/ was the old quiz (now in content/sales/quiz-old/ of the main project, not on the website). Send people to the new quiz and keep pid, linkedin-id and source. -->
 <script>
 (function () {
   var q = new URLSearchParams(location.search), u = new URL("https://form.becomeainative.io/quiz");
   u.searchParams.set("source", q.get("source") || "website");
+  if (/^[a-z0-9]{12}$/.test((q.get("pid") || "").toLowerCase())) u.searchParams.set("pid", q.get("pid").toLowerCase());
   if (q.get("linkedin-id")) u.searchParams.set("linkedin-id", q.get("linkedin-id"));
   location.replace(u.toString());
 })();
