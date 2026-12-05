@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow, noarchive">
-<title>BAIN Leads CRM2</title>
+<title>BAIN CRM2</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;700;800&family=IBM+Plex+Mono:wght@400;500&family=Caveat:wght@700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
@@ -61,9 +61,62 @@ main{padding:0 clamp(16px,4vw,48px) 48px}
 input,select,textarea{font:inherit;border:1px solid var(--rule-strong);padding:7px 10px;background:var(--paper);color:var(--ink)}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--pen);outline-offset:-1px}
 .filters input[type=search]{flex:1 1 220px;min-width:0}
-.scope{display:flex;margin:20px 0 12px}
-.scope button+button{margin-left:-1px}
-.scope [aria-pressed=true]{background:var(--desk);border-bottom:2px solid var(--pen);font-weight:700}
+.source-nav{display:flex;flex-wrap:wrap;gap:4px 12px;align-self:stretch}
+.source-nav button{min-height:44px;padding:8px 12px;border:0;border-bottom:3px solid transparent;background:var(--paper);color:var(--muted)}
+.source-nav [aria-pressed=true]{border-bottom-color:var(--pen);color:var(--ink);font-weight:700}
+#source-report{padding:28px 0 24px}
+.report-head,.report-tools,.report-heading{display:flex;align-items:end;justify-content:space-between;gap:12px 24px;flex-wrap:wrap}
+.report-head{margin-bottom:20px}
+.report-head h2{margin:0;font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-.04em}
+.report-note{font-size:13px;color:var(--muted);margin:8px 0 0}
+.report-tools{justify-content:start;align-items:end}
+.report-tools label,.list-view{display:grid;gap:4px;font-size:13px;font-weight:700}
+.report-tools select,.report-tools input,.list-view select{min-height:44px;max-width:100%;padding:8px 10px;border:1px solid var(--rule-strong);background:var(--paper);font:inherit;font-weight:400;color:var(--ink)}
+.report-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));border:1px solid var(--rule);background:var(--rule);gap:1px}
+.report-metric{min-width:0;background:var(--paper);padding:16px;display:grid;align-content:start;gap:4px}
+.report-metric strong{font-size:clamp(21px,2.4vw,34px);line-height:1.15;letter-spacing:-.03em;overflow-wrap:anywhere}
+.report-metric small{color:var(--muted)}
+.report-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 20px;align-items:start}
+.report-card{min-width:0;border:1px solid var(--rule);padding:16px}
+.report-card h3,.report-heading h3{margin:0;font-size:17px}
+.report-card .wrap{margin:8px 0 0;border:0}
+.report-table{min-width:0;font-size:13px}
+.report-table :is(th,td){overflow-wrap:anywhere;white-space:normal;vertical-align:top}
+.report-table th{position:static;white-space:nowrap}
+.report-ledger .report-table{min-width:640px}
+.report-ledger .report-table:has(.report-answer){min-width:540px}
+.report-ledger summary,.report-card summary{cursor:pointer}
+.report-ledger details{min-width:110px}
+.report-ledger dl{margin:10px 0;max-width:620px}
+.report-heading{padding:12px 0 8px}
+.report-heading .report-tools{margin-left:auto}
+.report-empty{padding:16px;border:1px solid var(--rule);background:var(--desk);margin:12px 0;color:var(--muted)}
+.report-chart{display:flex;height:116px;gap:2px;align-items:stretch;margin-top:8px;border-bottom:1px solid var(--rule-strong)}
+.report-bar{min-width:1px;flex:1;display:flex;flex-direction:column-reverse}
+.report-bar>span{display:block;background:var(--pen)}
+.report-bar>span+span{background:var(--rule-strong)}
+.report-chart-key{display:flex;justify-content:space-between;gap:8px;margin-top:4px;color:var(--muted);font-size:11px}
+.report-rank{margin:8px 0 0;padding:0;list-style:none}
+.report-rank li{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:6px 12px;padding:7px 0;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+.report-rank li:last-child{border-bottom:0}
+.report-rank meter{grid-column:1/-1;width:100%;height:8px;appearance:none}
+.report-rank meter::-webkit-meter-bar{background:var(--desk);border:0}
+.report-rank meter::-webkit-meter-optimum-value{background:var(--pen)}
+.report-rank meter::-moz-meter-bar{background:var(--pen)}
+.report-questions{margin:8px 0 0}
+.report-questions details{border-top:1px solid var(--rule);padding:7px 0}
+#contacts{margin:8px 0 0}
+.view-switch{display:flex;margin:20px 0 0}
+.view-switch button+button{margin-left:-1px}
+.view-switch [aria-pressed=true]{background:var(--desk);border-bottom:2px solid var(--pen);font-weight:700}
+.report-card.wide{grid-column:1/-1}
+.report-axis{display:flex;gap:2px;margin-top:4px;color:var(--muted);font-size:10px}
+.report-axis span{flex:1;min-width:0;text-align:center;overflow:visible;white-space:nowrap}
+.report-metric .delta{font-size:12px}
+.report-card details>summary{padding:4px 0}
+.report-card details details{margin-left:12px}
+.list-view{width:max-content;margin:6px 0}
+@media(max-width:760px){.report-grid{grid-template-columns:minmax(0,1fr)}.source-nav{order:3;flex:1 1 100%;gap:0}.source-nav button{padding-inline:10px}.report-heading .report-tools{margin:0}}
 .country-filter{position:relative}
 .country-filter summary{cursor:pointer}
 .country-options{position:absolute;z-index:5;top:calc(100% + 4px);left:0;width:min(256px,calc(100vw - 32px));max-height:280px;overflow:auto;background:var(--paper);border:1px solid var(--rule-strong);padding:8px}
@@ -157,7 +210,13 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
 </head>
 <body>
 <header>
-  <h1>BAIN leads <span class="hand">CRM2</span></h1>
+  <h1>BAIN <span class="hand">CRM2</span></h1>
+  <nav class="source-nav" id="source-nav" aria-label="CRM sources" hidden>
+    <button class="btn" type="button" data-source="linkedin" aria-controls="source-report" aria-pressed="true">LinkedIn</button>
+    <button class="btn" type="button" data-source="stripe" aria-controls="source-report" aria-pressed="false">Stripe</button>
+    <button class="btn" type="button" data-source="tally" aria-controls="source-report" aria-pressed="false">Tally</button>
+    <button class="btn" type="button" data-source="website" aria-controls="source-report" aria-pressed="false">Website</button>
+  </nav>
   <div class="health" id="health">
     <button class="btn" id="health-button" type="button" aria-controls="health-popup" aria-expanded="false" data-failed="true">Health: Failed</button>
     <div class="health-popup" id="health-popup" role="region" aria-label="CRM health">
@@ -192,10 +251,51 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
     <p style="margin-top:16px"><button class="btn primary" id="retry">Try again</button></p>
   </section>
   <section id="app" hidden>
-    <div class="scope" id="list-scope" role="group" aria-label="Contact list" hidden>
-      <button class="btn" id="scope-bain" type="button" aria-pressed="true">BAIN leads</button>
-      <button class="btn" id="scope-all" type="button" aria-pressed="false">All contacts</button>
+    <div class="view-switch" id="li-view" role="group" aria-label="LinkedIn view">
+      <button class="btn" type="button" data-view="analytics" aria-pressed="true">Analytics</button>
+      <button class="btn" type="button" data-view="contacts" aria-pressed="false">Contacts and actions</button>
     </div>
+    <section id="source-report" aria-labelledby="report-title">
+      <div class="report-head">
+        <div><h2 id="report-title">LinkedIn</h2><p class="report-note" id="report-description"></p></div>
+        <div class="report-tools">
+          <label>Period (UTC)
+            <select id="report-period">
+              <option value="7">Last 7 days</option>
+              <option value="30" selected>Last 30 days</option>
+              <option value="90">Last 90 days</option>
+              <option value="all">All time</option>
+            </select>
+          </label>
+          <label id="report-group-label" hidden><span id="report-group-title"></span><select id="report-group"></select></label>
+        </div>
+      </div>
+      <div id="report-status" role="status"></div>
+      <div id="report-content" hidden>
+        <div class="report-metrics" id="report-metrics"></div>
+        <div class="report-grid" id="report-analysis"></div>
+        <section class="report-ledger" aria-labelledby="ledger-title">
+          <div class="report-heading">
+            <h3 id="ledger-title">Records</h3>
+            <div class="report-tools">
+              <label>Type<select id="ledger-type"></select></label>
+              <label>Search records<input type="search" id="ledger-search"></label>
+            </div>
+          </div>
+          <p class="report-note" id="ledger-count" role="status"></p>
+          <div class="wrap"><table class="report-table"><thead id="ledger-head"></thead><tbody id="ledger-rows"></tbody></table></div>
+          <div class="pager" id="ledger-pager"></div>
+        </section>
+      </div>
+    </section>
+    <section id="contacts" aria-label="LinkedIn contacts and actions" hidden>
+    <div id="contact-list">
+    <label class="list-view" id="list-scope" hidden>Contacts
+      <select id="contact-scope">
+        <option value="bain">BAIN leads</option>
+        <option value="all">All contacts</option>
+      </select>
+    </label>
     <div class="funnel" id="funnel"></div>
     <div class="filters">
       <input type="search" id="q" aria-label="Search contacts" placeholder="Search name, company, LinkedIn, title, last messages">
@@ -224,6 +324,8 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
       </table>
     </div>
     <div class="pager" id="pager"></div>
+    </div>
+    </section>
   </section>
 </main>
 <aside id="panel" aria-label="Lead details"><div class="in" id="detail"></div></aside>
@@ -381,6 +483,814 @@ function dbError(e) {
   if (e.code === 'PGRST106') return new Error('The schema crm is not in the REST API. In Supabase, open Project Settings, Data API, and add crm to "Exposed schemas".');
   return Object.assign(new Error(e.message || String(e)), {code: e.code});
 }
+
+/* ---------- source analytics ----------
+   One page for each source: LinkedIn, Stripe, Tally, Website (Vadym, 5 Dec 2026).
+   Each page has: key numbers with the change against the previous period, a trend chart, analysis cards, and a ledger of the records.
+   All numbers come from the CRM tables. A card that has no data for the period shows no table. */
+const REPORTS = {
+  linkedin: {title: 'LinkedIn', description: 'Messages, replies, new connections and the pipeline of the LinkedIn accounts in Kanbox.', group: 'Account', all: 'All accounts',
+    ledger: 'Messages and connections', search: 'Message, account or LinkedIn ID', columns: ['Account', 'LinkedIn ID', 'Message'],
+    series: [['Sent', ['sent']], ['Received', ['received']], ['New connections', ['connected']]]},
+  stripe: {title: 'Stripe', description: 'Payment link clicks, Checkout sessions, payments and promotion codes of the Cohort 4 offer.', group: 'Payment link', all: 'All payment links and codes',
+    ledger: 'Payment activity and codes', search: 'Code, session, event or person ID', columns: ['Payment link', 'Record', 'Person', 'Amount'],
+    series: [['Link clicks', ['link.clicked']], ['Checkout sessions', ['checkout.session']], ['Payments', ['payment.succeeded']]]},
+  tally: {title: 'Tally', description: 'Complete and partial submissions of the research form, the quiz and the application form.', group: 'Form', all: 'All forms',
+    ledger: 'Submissions', search: 'Submission ID, name or answer', columns: ['Form', 'Submission', 'Person', 'Answers'],
+    series: [['Complete', ['completed']], ['Partial', ['partial']]]},
+  website: {title: 'Website', description: 'Page opens, visits, traffic sources and payment link clicks that the CRM records.', group: 'Site', all: 'All sites',
+    ledger: 'Website events', search: 'Page, referrer, campaign or person ID', columns: ['Page or payment link', 'Referrer', 'Campaign', 'Person'],
+    series: [['Page opens', ['page.opened']], ['Payment link clicks', ['link.clicked']]]}
+};
+const SOURCE_TYPES = {
+  linkedin: {sent: 'Sent', received: 'Received', connected: 'New connection'},
+  stripe: {'link.clicked': 'Payment link click', 'checkout.session': 'Checkout session', 'checkout.loaded': 'First page load', 'payment.succeeded': 'Payment', promo: 'Promotion code'},
+  tally: {completed: 'Complete', partial: 'Partial', unknown: 'Status unknown'},
+  website: {'page.opened': 'Page open', 'link.clicked': 'Payment link click'}
+};
+const SERIES_COLORS = ['var(--pen)', '#F2B705', 'var(--rule-strong)'];
+const REPORT_DAY = 86400000, HOUR = 3600000;
+const REPORT_PAGE = 25;
+const reportNumber = new Intl.NumberFormat('en');
+const reportDate = new Intl.DateTimeFormat('en', {dateStyle: 'medium', timeZone: 'UTC'});
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const HOURS = Array.from({length: 24}, (_, h) => String(h).padStart(2, '0'));
+let reportSource = 'linkedin', reportRows = [], reportPage = 0, reportRequest = 0, crmReady = false, reportView = 'analytics';
+const reportCache = new Map();
+const reportFilters = new Map();
+const number = n => reportNumber.format(n);
+const ratio = (a, b) => b ? a / b : null;
+const pct = v => v == null ? '-' : new Intl.NumberFormat('en', {style: 'percent', maximumFractionDigits: 1}).format(v);
+const percent = (part, total) => pct(ratio(part, total));
+const iso = ms => new Date(ms).toISOString();
+const utcDay = ms => Math.floor(ms / REPORT_DAY) * REPORT_DAY;
+const utcHour = ms => new Date(ms).getUTCHours();
+const utcWeekday = ms => (new Date(ms).getUTCDay() + 6) % 7;
+const byTime = (a, b) => (a.at || 0) - (b.at || 0);
+const groups = (rows, key) => Map.groupBy ? Map.groupBy(rows, key) : rows.reduce((map, row) => {
+  const value = key(row);
+  if (!map.has(value)) map.set(value, []);
+  map.get(value).push(row);
+  return map;
+}, new Map());
+const countType = (rows, type) => rows.filter(r => r.type === type).length;
+const selectOptions = (items, first) => `<option value="">${esc(first)}</option>` + items.map(t => `<option>${esc(t)}</option>`).join('');
+const html = s => ({html: s});
+function reportBounds(period) {
+  const end = utcDay(Date.now()) + REPORT_DAY;
+  if (period === 'all') return {start: null, prevStart: null, end};
+  const span = Number(period) * REPORT_DAY;
+  return {start: end - span, prevStart: end - 2 * span, end};
+}
+// The read covers the previous period too, for the comparison.
+const readBounds = bounds => ({start: bounds.prevStart, end: bounds.end});
+function reportRange(column, bounds) {
+  return q => bounds.start == null ? q : q.gte(column, iso(bounds.start)).lt(column, iso(bounds.end));
+}
+function sourceTime(value) {
+  if (typeof value !== 'string' || !value) return null;
+  // Tally sheets use UTC and can have a one-digit hour.
+  const time = Date.parse(value.replace(/^(\d{4}-\d{2}-\d{2})[ T](\d{1,2})(:\d{2}:\d{2}(?:\.\d+)?)$/, (_, d, h, rest) =>
+    `${d}T${h.padStart(2, '0')}${rest}Z`));
+  return Number.isFinite(time) ? time : null;
+}
+function safePage(value) {
+  if (typeof value !== 'string' || !/^(https?:\/\/|\/(?!\/))/i.test(value)) return null;
+  try {
+    const url = new URL(value, 'https://becomeainative.io');
+    const host = url.hostname.replace(/^www\./, '');
+    return {host, path: host + (url.pathname.replace(/\/+$/, '') || '/'), url};
+  } catch { return null; }
+}
+const siteLabel = page => page?.host || 'Site unknown';
+const siteSource = (data, page) => data.utm_source || page?.url.searchParams.get('utm_source') || data.source ||
+  page?.url.searchParams.get('source') || 'No source';
+const stripeColumns = 'id,source_id,record_type,occurred_at,stripe_payment_link_id,stripe_checkout_session_id,click_id,currency:payload->>currency,amount:payload->>amount_received,status:payload->>status,payment_status:payload->>payment_status,stripe_payment_activity_people(person_id,matched_by)';
+const stripeLink = r => r.stripe_payment_activity_people || {};
+const FORM_NAMES = {research: 'Research', quiz: 'Quiz', apply: 'Application'};
+const MISSING_TABLE = ['PGRST205', '42P01'];
+const tallyStatus = r => {
+  const status = String(r.payload?.['Tally status'] || '').toLowerCase();
+  return ['completed', 'partial'].includes(status) ? status : r.submitted_at || r.payload?.['Submitted at'] ? 'completed' : 'unknown';
+};
+const QUAL = /^bain:(nontech_manager|tech_manager|engineer_not_manager|not_relevant)$/;
+function segmentOf(lead) {
+  if (!lead) return 'Not a BAIN lead';
+  return sortedTags(lead.tags).find(t => QUAL.test(t)) || 'No qualification tag';
+}
+
+async function readSource(source, bounds) {
+  const span = readBounds(bounds);
+  if (source === 'linkedin') {
+    const [messages, accounts] = await Promise.all([
+      readAll('crm_messages', 'account_id,message_id,conversation_id,linkedin_plain_id,created_at,from_lead,text,attachment_name',
+        ['created_at', 'account_id', 'message_id'], reportRange('created_at', span), 2),
+      readAll('kanbox_accounts', 'id,person', ['id'])
+    ]);
+    const names = new Map(accounts.map(a => [a.id, a.person]));
+    const rows = messages.map(r => ({
+      id: r.message_id, group: names.get(r.account_id) || `Account ${r.account_id}`, at: sourceTime(r.created_at),
+      type: r.from_lead ? 'received' : 'sent', plainId: r.linkedin_plain_id, text: r.text || r.attachment_name,
+      conversation: r.conversation_id != null ? `${r.account_id}/${r.conversation_id}` : null
+    }));
+    // New connections come from the lead list that the page has read already.
+    for (const l of leads) {
+      const at = sourceTime(l.connected);
+      if (at == null || (span.start != null && (at < span.start || at >= span.end))) continue;
+      rows.push({id: `connection-${l.id}`, group: l.account, at, type: 'connected', plainId: l.plainId, text: l.invitation || '', person: l.personId});
+    }
+    return {rows};
+  }
+  if (source === 'tally') {
+    const submissions = await readAll('crm_form_submissions', 'form_id,form,submission_id,submitted_at,person_id,matched_by,payload', ['form_id', 'submission_id']);
+    return {rows: submissions.map(r => ({
+      id: r.submission_id, group: FORM_NAMES[r.form] || r.form, form: r.form, type: tallyStatus(r),
+      at: sourceTime(r.submitted_at) ?? sourceTime(r.payload?.['Submitted at']) ?? sourceTime(r.payload?.['Tally captured at']),
+      person: r.person_id, match: r.person_id ? r.matched_by : null, payload: r.payload || {},
+      respondent: r.payload?.['Respondent ID'], channel: r.payload?.source || r.payload?.utm_source || 'No source'
+    }))};
+  }
+  if (source === 'stripe') {
+    const promotionFilter = q => span.start == null ? q : q.gte('payload->>created', String(span.start / 1000)).lt('payload->>created', String(span.end / 1000));
+    const [activity, codes] = await Promise.all([
+      readAll('stripe_payment_activity_raw', stripeColumns, ['occurred_at', 'id'], reportRange('occurred_at', span)),
+      readAll('stripe_promo_codes_raw', 'stripe_id,code:payload->>code,created:payload->>created,active:payload->>active,uses:payload->>times_redeemed,stripe_promo_code_people(person_id,matched_by)', ['stripe_id'], promotionFilter)
+    ]);
+    return {rows: [
+      ...activity.map(r => ({
+        id: r.source_id, type: r.record_type, at: sourceTime(r.occurred_at), group: r.stripe_payment_link_id,
+        session: r.stripe_checkout_session_id, click: r.click_id, person: stripeLink(r).person_id, match: stripeLink(r).matched_by,
+        paymentStatus: r.payment_status, status: r.status, currency: r.currency, amount: r.amount == null ? null : Number(r.amount)
+      })),
+      ...codes.map(r => ({
+        id: r.stripe_id, type: 'promo', at: r.created > 0 ? Number(r.created) * 1000 : null, group: 'Promotion codes',
+        code: r.code, person: r.stripe_promo_code_people?.person_id, match: r.stripe_promo_code_people?.matched_by,
+        status: r.active === 'true' ? 'Active' : r.active === 'false' ? 'Inactive' : '', uses: Number(r.uses) || 0
+      }))
+    ]};
+  }
+  const [opens, redirects, checkouts] = await Promise.all([
+    readAll('events', 'id,occurred_at,person_id,data', ['occurred_at', 'id'], q => reportRange('occurred_at', span)(q).eq('type', 'page.opened')),
+    readAll('stripe_payment_activity_raw', 'id,source_id,occurred_at,stripe_payment_link_id,click_id,payload,stripe_payment_activity_people(person_id,matched_by)', ['occurred_at', 'id'],
+      q => reportRange('occurred_at', span)(q).eq('record_type', 'link.clicked'))
+      .then(rows => ({rows})).catch(error => ({rows: [], error})),
+    // Sessions and payments of the same period join the clicks by the click ID.
+    readAll('stripe_payment_activity_raw', 'id,record_type,click_id,stripe_checkout_session_id', ['occurred_at', 'id'],
+      q => reportRange('occurred_at', span)(q).in('record_type', ['checkout.session', 'payment.succeeded'])).catch(() => [])
+  ]);
+  return {
+    note: redirects.error && (MISSING_TABLE.includes(redirects.error.code)
+      ? 'The Stripe activity table is not available in CRM.' : `The CRM cannot read payment link clicks. ${redirects.error.message}`),
+    outcomes: buildOutcomes(checkouts.map(r => ({type: r.record_type, click: r.click_id, session: r.stripe_checkout_session_id}))),
+    rows: [
+      ...opens.map(r => ({...r, type: 'page.opened'})),
+      ...redirects.rows.map(r => ({id: r.source_id, occurred_at: r.occurred_at, person_id: stripeLink(r).person_id,
+        type: 'link.clicked', data: r.payload, paymentLink: r.stripe_payment_link_id, click: r.click_id}))
+    ].map(r => {
+      const data = r.data || {}, context = data.context || {};
+      const page = safePage(data.url || data.page_url || data.page || context.url);
+      const referrer = safePage(data.referrer || data.referer || context.referrer);
+      const origin = r.type === 'link.clicked' ? referrer || page : page;
+      return {id: r.id, at: sourceTime(r.occurred_at), type: r.type, group: siteLabel(origin),
+        page: r.paymentLink || page?.path, referrer: referrer?.path, referrerHost: referrer?.host,
+        person: r.person_id, visit: data.visit_id || context.visit_id, click: r.click,
+        channel: siteSource(data, page), medium: data.utm_medium || context.utm_medium || page?.url.searchParams.get('utm_medium'),
+        campaign: data.utm_campaign || context.utm_campaign || page?.url.searchParams.get('utm_campaign'),
+        agent: data.user_agent || data.userAgent || context.user_agent || context.userAgent || ''};
+    })
+  };
+}
+
+/* ---------- shared pieces of the cards ---------- */
+const cellHtml = c => c && c.html != null ? c.html : esc(c);
+function reportTable(columns, rows) {
+  return `<div class="wrap"><table class="report-table"><thead><tr>${columns.map(c => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(row => `<tr>${row.map(c => `<td>${cellHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+const card = (title, body, note = '', wide = false) => `<section class="report-card${wide ? ' wide' : ''}"><h3>${esc(title)}</h3>${note ? `<p class="report-note">${esc(note)}</p>` : ''}${body}</section>`;
+const reportNote = text => `<p class="report-note">${esc(text)}</p>`;
+const rankCounts = (rows, key) => [...groups(rows, key)].map(([k, values]) => [k, values.length]).sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
+function rankList(entries, total = null, empty = 'No records in this period.', limit = 10) {
+  if (!entries.length) return reportNote(empty);
+  return `<ol class="report-rank">${entries.slice(0, limit).map(([label, count]) => `<li><span>${esc(label)}</span>
+    <strong class="mono">${number(count)}${total ? ' (' + percent(count, total) + ')' : ''}</strong>
+    <meter min="0" max="${total || Math.max(1, ...entries.map(e => e[1]))}" value="${count}" aria-label="${esc(label)}"></meter></li>`).join('')}</ol>`;
+}
+// A funnel: each step shows its share of the first step and of the step before.
+function funnelCard(title, steps, note = '') {
+  const top = steps[0][1];
+  if (!top) return card(title, reportNote('No records in this period.'), note);
+  return card(title, `<ol class="report-rank">${steps.map(([label, count], i) => `<li><span>${esc(label)}</span>
+    <strong class="mono">${number(count)} (${percent(count, top)}${i ? ', ' + percent(count, steps[i - 1][1]) + ' of the step before' : ''})</strong>
+    <meter min="0" max="${top}" value="${count}" aria-label="${esc(label)}"></meter></li>`).join('')}</ol>`, note);
+}
+function columnChart(title, labels, values, note = '') {
+  const peak = Math.max(1, ...values), tick = labels.length > 12 ? 3 : 1;
+  if (!values.some(Boolean)) return card(title, reportNote('No records in this period.'), note);
+  return card(title, `<div class="report-chart" aria-hidden="true">${values.map((v, i) =>
+    `<div class="report-bar" title="${esc(labels[i])}: ${number(v)}"><span style="height:${100 * v / peak}%"></span></div>`).join('')}</div>
+    <div class="report-axis mono" aria-hidden="true">${labels.map((l, i) => `<span>${i % tick === 0 ? esc(l) : ''}</span>`).join('')}</div>
+    <details class="report-note"><summary>Show chart values</summary><ul>${labels.map((l, i) => `<li>${esc(l)}: ${number(values[i])}</li>`).join('')}</ul></details>`, note);
+}
+const hourChart = (title, rows) => columnChart(title, HOURS, HOURS.map((_, h) => rows.filter(r => r.at != null && utcHour(r.at) === h).length), 'Hour of the day in UTC.');
+const weekdayChart = (title, rows) => columnChart(title, WEEKDAYS, WEEKDAYS.map((_, d) => rows.filter(r => r.at != null && utcWeekday(r.at) === d).length), 'Day of the week in UTC.');
+// Count samples in buckets. edges: [[label, upper limit], ...]; the last limit is Infinity.
+function distribution(samples, edges) {
+  const counts = edges.map(([label]) => [label, 0]);
+  for (const s of samples) counts[edges.findIndex(([, limit]) => s < limit)][1]++;
+  return counts;
+}
+function medianDuration(samples) {
+  if (!samples.length) return '-';
+  const sorted = samples.slice().sort((a, b) => a - b);
+  const center = (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
+  const minutes = Math.round(center / 60000);
+  if (minutes < 1) return '<1 min';
+  if (minutes < 60) return `${number(minutes)} min`;
+  if (minutes < 1440) return `${number(Math.round(minutes / 6) / 10)} h`;
+  return `${number(Math.round(minutes / 144) / 10)} days`;
+}
+const DELAY_EDGES = [['Under 1 hour', HOUR], ['1 to 6 hours', 6 * HOUR], ['6 to 24 hours', 24 * HOUR], ['1 to 3 days', 72 * HOUR], ['More than 3 days', Infinity]];
+const trunc = (text, n = 90) => { const s = String(text ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+const leadButton = l => html(`<button class="btn" type="button" data-lead-id="${esc(l.id)}">${esc(l.name || 'Person ' + l.personId)}</button>`);
+function reportPerson(r) {
+  if (!r.person) return '-';
+  return `<button class="btn" type="button" data-report-person="${esc(r.person)}">Person ${esc(r.person)}</button>
+    ${r.match ? `<div class="report-note">${esc(r.match)}</div>` : ''}`;
+}
+const personButton = r => r.person ? html(reportPerson(r)) : '-';
+
+// The key numbers. unit: n (a count, change in %), p (a share, change in points).
+const kpi = (label, n, unit = 'n', help = '') => ({label, n, unit, help, value: n == null ? '-' : unit === 'p' ? pct(n) : number(n)});
+const kpiText = (label, value, help = '', n = null) => ({label, value, help, n, unit: 'n'});
+function deltaText(k, p, bounds) {
+  if (!p || p.n == null || k.n == null) return '';
+  const days = Math.round((bounds.end - bounds.start) / REPORT_DAY);
+  let change;
+  if (k.unit === 'p') {
+    const d = (k.n - p.n) * 100;
+    change = Math.abs(d) < 0.05 ? 'no change' : `${d > 0 ? '+' : ''}${d.toFixed(1)} points`;
+  } else if (p.n === 0) change = k.n === 0 ? 'no change' : 'new';
+  else {
+    const d = (k.n - p.n) / p.n;
+    change = Math.abs(d) < 0.0005 ? 'no change' : `${d > 0 ? '+' : ''}${new Intl.NumberFormat('en', {style: 'percent', maximumFractionDigits: Math.abs(d) >= 10 ? 0 : 1}).format(d)}`;
+  }
+  return `${k.n > p.n ? '▲' : k.n < p.n ? '▼' : '■'} ${change} against ${p.value} in the ${days} days before`;
+}
+
+function trendChart(source, rows, bounds) {
+  const series = REPORTS[source].series;
+  const index = new Map(series.flatMap(([, types], i) => types.map(t => [t, i])));
+  const dated = rows.filter(r => r.at != null && index.has(r.type));
+  if (!dated.length) return card('Activity over time', reportNote('No dated activity in this period.'), '', true);
+  const first = bounds.start ?? utcDay(dated[0].at);
+  const last = bounds.start == null ? utcDay(dated[dated.length - 1].at) + REPORT_DAY : bounds.end;
+  const step = Math.max(1, Math.ceil((last - first) / (35 * REPORT_DAY))) * REPORT_DAY;
+  const bins = Array.from({length: Math.ceil((last - first) / step)}, () => series.map(() => 0));
+  for (const row of dated) bins[Math.floor((row.at - first) / step)][index.get(row.type)]++;
+  const peak = Math.max(1, ...bins.map(bin => bin.reduce((a, b) => a + b, 0)));
+  const buckets = bins.map((bin, i) => {
+    const start = reportDate.format(first + i * step);
+    const end = reportDate.format(Math.min(last, first + (i + 1) * step) - 1);
+    return `${start}${start === end ? '' : ' to ' + end}, ${series.map(([label], j) => `${number(bin[j])} ${label.toLowerCase()}`).join(', ')}`;
+  });
+  return card('Activity over time',
+    `<div class="report-chart" aria-hidden="true">${bins.map((bin, i) => `<div class="report-bar" title="${esc(buckets[i])}">${bin.map((value, j) =>
+      `<span style="height:${100 * value / peak}%;background:${SERIES_COLORS[j]}"></span>`).join('')}</div>`).join('')}</div>
+      <div class="report-chart-key mono"><span>${reportDate.format(first)}</span><span>${reportDate.format(last - 1)}</span></div>
+      <p class="report-note">${series.map(([label], j) => `<span style="color:${SERIES_COLORS[j]}">■</span> ${esc(label)}`).join(' &nbsp; ')}</p>
+      <details class="report-note"><summary>Show chart values</summary><ul>${buckets.map(b => `<li>${esc(b)}</li>`).join('')}</ul></details>`,
+    step === REPORT_DAY ? 'Daily totals in UTC.' : `Totals for each ${step / REPORT_DAY}-day interval in UTC.`, true);
+}
+
+/* ---------- LinkedIn ---------- */
+function conversationsOf(rows) {
+  return [...groups(rows.filter(r => r.conversation), r => r.conversation)].map(([id, msgs]) => {
+    const sent = msgs.find(r => r.type === 'sent');
+    const reply = sent && msgs.find(r => r.type === 'received' && r.at > sent.at);
+    return {id, msgs, sent, reply, plainId: msgs.find(r => r.plainId)?.plainId, last: msgs[msgs.length - 1]};
+  });
+}
+function linkedinStats(rows) {
+  const convs = conversationsOf(rows), withSend = convs.filter(c => c.sent);
+  return {sent: countType(rows, 'sent'), received: countType(rows, 'received'), convs, withSend,
+    delays: withSend.filter(c => c.reply).map(c => c.reply.at - c.sent.at), waits: convs.filter(c => c.last.type === 'received').length};
+}
+function linkedinKpis(rows) {
+  const s = linkedinStats(rows);
+  return [kpi('Sent', s.sent), kpi('Received', s.received), kpi('New connections', countType(rows, 'connected')),
+    kpi('Conversations', s.convs.length, 'n', 'With a message in the period'),
+    kpi('Reply rate', ratio(s.delays.length, s.withSend.length), 'p', `${number(s.delays.length)} of ${number(s.withSend.length)} conversations with a sent message`),
+    kpiText('Median time to reply', medianDuration(s.delays), 'From the first sent message in the period')];
+}
+function linkedinCards(rows, ctx) {
+  const s = linkedinStats(rows);
+  const accounts = [...groups(rows, r => r.group)].map(([account, items]) => {
+    const a = linkedinStats(items);
+    return [account, number(a.sent), number(a.received), number(countType(items, 'connected')), number(a.withSend.length),
+      percent(a.delays.length, a.withSend.length), medianDuration(a.delays), number(a.waits)];
+  });
+  const segments = [...groups(s.withSend, c => segmentOf(ctx.byPlain.get(String(c.plainId))))].map(([name, list]) => ({name, list}))
+    .sort((a, b) => b.list.length - a.list.length).map(({name, list}) => {
+      const replied = list.filter(c => c.reply).length;
+      return [name, number(list.length), number(replied), percent(replied, list.length)];
+    });
+  const lengths = [['Under 150 characters', 150], ['150 to 299', 300], ['300 to 599', 600], ['600 or more', Infinity]];
+  const byLength = lengths.map(([label, limit], i) => {
+    const list = s.withSend.filter(c => { const n = (c.sent.text || '').length; return n < limit && n >= (i ? lengths[i - 1][1] : 0); });
+    const replied = list.filter(c => c.reply).length;
+    return [label, number(list.length), number(replied), percent(replied, list.length)];
+  });
+  const depth = distribution(s.withSend.filter(c => c.reply).map(c => c.msgs.length), [['2 messages', 3], ['3 to 4 messages', 5], ['5 to 8 messages', 9], ['9 or more messages', Infinity]]);
+  // The pipeline is the state now. The period does not change it. The account filter does.
+  const pool = ctx.leads;
+  const stageTags = FUNNEL.map(([tag]) => tag);
+  const pipeline = stageTags.map(tag => {
+    const people = pool.filter(l => l.tags.includes(tag));
+    return [tag, number(people.length), number(people.filter(l => l.leadLast && !l.stopped).length),
+      number(people.filter(l => l.usLast && !l.stopped).length), number(people.filter(l => l.nextAction).length)];
+  }).filter(row => row[1] !== '0');
+  const funnelTags = ['bain:ln_contact', 'bain:research', 'bain:quiz', 'bain:applied', 'bain:paid'].filter(t => TAG_WEIGHT.has(t));
+  const waiting = pool.filter(l => l.leadLast && !l.stopped && l.leadAt).sort((a, b) => a.leadAt.localeCompare(b.leadAt)).slice(0, 10);
+  const actions = pool.filter(l => l.nextAction).map(l => `${ACTION_NAMES[l.nextAction.type] || l.nextAction.type}, ${l.nextAction.status}`);
+  return accountsCard(accounts) +
+    card('Reply rate by segment', segments.length ? reportTable(['Segment (qualification tag)', 'Conversations with a send', 'Replied', 'Reply rate'], segments) : reportNote('No conversations with a sent message in this period.'),
+      'The segment is the qualification tag of the lead now.') +
+    card('Time to reply', rankList(distribution(s.delays, DELAY_EDGES), s.delays.length, 'No replies in this period.'), `Median: ${medianDuration(s.delays)}. Time from the first sent message to the first reply.`) +
+    card('Reply rate by length of the first message', s.withSend.length ? reportTable(['Length', 'Conversations', 'Replied', 'Reply rate'], byLength) : reportNote('No sent messages in this period.'),
+      'The first message that we sent in the period.') +
+    card('Length of conversations that got a reply', rankList(depth, depth.reduce((a, b) => a + b[1], 0), 'No replies in this period.'), 'Number of messages in the period, both directions.') +
+    hourChart('Messages sent by hour', rows.filter(r => r.type === 'sent')) +
+    hourChart('Replies by hour', rows.filter(r => r.type === 'received')) +
+    weekdayChart('Replies by weekday', rows.filter(r => r.type === 'received')) +
+    funnelCard('Funnel now: people with the tag', funnelTags.map(t => [t, pool.filter(l => l.tags.includes(t)).length]), 'All time. The state of the lead list now. A person can skip a stage.') +
+    card('Pipeline now', pipeline.length ? reportTable(['Tag', 'People', 'Wait for us', 'Wait for the lead', 'Open action'], pipeline) : reportNote('No leads.'),
+      'Wait for us: the lead wrote last. Wait for the lead: we wrote last. People with bain:stop are not counted as waiting.', true) +
+    card('Qualification of the leads now', rankList(rankCounts(pool.filter(l => l.bainTags.length), segmentOf), null, 'No leads.', 12)) +
+    card('Open next actions', rankList(rankCounts(actions, x => x), actions.length, 'No open actions.')) +
+    card('Leads that wait longest for us', waiting.length ? reportTable(['Lead', 'Account', 'Waiting for', 'Last message of the lead'],
+      waiting.map(l => [leadButton(l), l.account, medianDuration([Date.now() - Date.parse(l.leadAt)]), trunc(l.leadMsg?.text)])) : reportNote('No lead waits for us.'),
+      'The lead wrote last and has no bain:stop tag. Oldest first.', true);
+}
+function accountsCard(accounts) {
+  return card('Activity by account', accounts.length ? reportTable(['Account', 'Sent', 'Received', 'New connections', 'Conversations with a send', 'Reply rate', 'Median time to reply', 'Lead wrote last'], accounts) : reportNote('No activity in this period.'),
+    'A reply must follow a sent message in the same conversation and period.', true);
+}
+
+/* ---------- Stripe ---------- */
+const stripeZeroDecimal = new Set('BIF CLP DJF GNF JPY KMF KRW MGA PYG RWF VND VUV XAF XOF XPF'.split(' '));
+function stripeMoney(minor, currency) {
+  if (!Number.isSafeInteger(minor) || !/^[a-z]{3}$/i.test(currency || '')) return '-';
+  const code = currency.toUpperCase();
+  const format = new Intl.NumberFormat('en', {style: 'currency', currency: code, currencyDisplay: 'code'});
+  const places = stripeZeroDecimal.has(code) ? 0 : format.resolvedOptions().maximumFractionDigits === 3 ? 3 : 2;
+  return format.format(minor / 10 ** places);
+}
+// click ID -> {checkout, paid}. rows: {type, click, session}.
+function buildOutcomes(rows) {
+  const paid = new Set(rows.filter(r => r.type === 'payment.succeeded' && r.session).map(r => r.session));
+  const out = new Map();
+  for (const r of rows) {
+    if (r.type !== 'checkout.session' || !r.click) continue;
+    const o = out.get(r.click) || {checkout: true, paid: false};
+    o.paid ||= paid.has(r.session);
+    out.set(r.click, o);
+  }
+  return out;
+}
+function stripeSessions(rows) {
+  const map = new Map();
+  for (const r of rows) {
+    if (!r.session || r.type === 'link.clicked' || r.type === 'promo') continue;
+    if (!map.has(r.session)) map.set(r.session, []);
+    map.get(r.session).push(r);
+  }
+  return [...map].map(([id, items]) => ({id, items, group: items[0].group,
+    start: items.find(r => r.type === 'checkout.session'), load: items.find(r => r.type === 'checkout.loaded'),
+    pay: items.find(r => r.type === 'payment.succeeded'), person: items.map(r => r.person).find(Boolean)})).filter(s => s.start);
+}
+function stripeTotals(rows) {
+  const totals = new Map(), counts = new Map();
+  for (const {currency, amount} of rows.filter(r => r.type === 'payment.succeeded')) {
+    if (!Number.isSafeInteger(amount) || !/^[a-z]{3}$/i.test(currency || '')) continue;
+    const code = currency.toUpperCase();
+    totals.set(code, (totals.get(code) || 0) + amount);
+    counts.set(code, (counts.get(code) || 0) + 1);
+  }
+  const main = [...totals].sort((a, b) => b[1] - a[1])[0];
+  return {totals: [...totals].sort(), main, average: main ? Math.round(main[1] / counts.get(main[0])) : null};
+}
+function stripeKpis(rows) {
+  const sessions = stripeSessions(rows), t = stripeTotals(rows);
+  const paid = sessions.filter(s => s.pay).length;
+  return [kpi('Payment link clicks', countType(rows, 'link.clicked')), kpi('Checkout sessions', sessions.length),
+    kpi('First page loads', countType(rows, 'checkout.loaded')), kpi('Payments', countType(rows, 'payment.succeeded')),
+    kpi('Session to payment', ratio(paid, sessions.length), 'p', 'Sessions of the period with a payment'),
+    kpiText('Gross payments', t.totals.length ? t.totals.map(([c, v]) => stripeMoney(v, c)).join(' / ') : '-', 'Totals by currency', t.main?.[1] ?? null),
+    kpiText('Average payment', t.main ? stripeMoney(t.average, t.main[0]) : '-', t.main ? `In ${t.main[0]}` : '', t.average)];
+}
+function outcomeTable(clicks, outcomes) {
+  const table = [...groups(clicks, r => r.page || r.group || 'Link unknown')].map(([link, list]) => {
+    const checkout = list.filter(r => outcomes.get(r.click)?.checkout).length, paid = list.filter(r => outcomes.get(r.click)?.paid).length;
+    return [link, number(list.length), number(checkout), percent(checkout, list.length), number(paid), percent(paid, list.length)];
+  });
+  return table.length ? reportTable(['Payment link', 'Clicks', 'Opened Checkout', 'Share', 'Paid', 'Share'], table) : reportNote('No payment link clicks in this period.');
+}
+function stripeCards(rows, ctx) {
+  const sessions = stripeSessions(rows), clicks = rows.filter(r => r.type === 'link.clicked');
+  const viewed = sessions.filter(s => s.load), paid = sessions.filter(s => s.pay);
+  const delays = sessions.filter(s => s.load && s.pay && s.pay.at >= s.load.at).map(s => s.pay.at - s.load.at);
+  const byLink = [...groups(sessions, s => s.group)].map(([link, list]) => {
+    const p = list.filter(s => s.pay), t = stripeTotals(p.flatMap(s => s.items));
+    return [link, number(list.length), number(list.filter(s => s.load).length), number(p.length), percent(p.length, list.length),
+      t.totals.length ? t.totals.map(([c, v]) => stripeMoney(v, c)).join(' / ') : '-'];
+  });
+  const warm = viewed.filter(s => !s.pay).sort((a, b) => b.load.at - a.load.at).slice(0, 10);
+  const codes = rows.filter(r => r.type === 'promo');
+  const topCodes = codes.slice().sort((a, b) => b.uses - a.uses || (b.at || 0) - (a.at || 0)).slice(0, 10);
+  const payers = [...new Set(paid.map(s => s.person).filter(Boolean))];
+  const lead = id => ctx.byPerson.get(String(id));
+  const outcomes = buildOutcomes(rows.filter(r => r.session).map(r => ({type: r.type, click: r.click, session: r.session})));
+  return funnelCard('Checkout funnel', [['Checkout sessions', sessions.length], ['With a first page load', viewed.length], ['With a payment', paid.length]],
+    'Sessions are matched by Checkout session ID within the period.') +
+    card('Payment links', byLink.length ? reportTable(['Payment link', 'Sessions', 'Page loads', 'Payments', 'Session to payment', 'Gross'], byLink) : reportNote('No Checkout sessions in this period.')) +
+    card('Time from page load to payment', rankList(distribution(delays, DELAY_EDGES), delays.length, 'No payment with a page load in this period.'), `Median: ${medianDuration(delays)}.`) +
+    card('Payment link clicks to payment', outcomeTable(clicks, outcomes), 'A click joins a session by the click ID, so a click without a session can mean no Checkout or no click ID.') +
+    card('Opened Checkout and did not pay', warm.length ? reportTable(['Page load (UTC)', 'Payment link', 'Person', 'Waiting'],
+      warm.map(s => [html(`<span class="mono">${time16(iso(s.load.at))}</span>`), s.group, personButton({person: s.person, match: s.start.match}), medianDuration([Date.now() - s.load.at])])) : reportNote('No open Checkout without a payment.'),
+      'The most recent 10 sessions with a first page load and no payment. These people saw the price.', true) +
+    card('Who pays', payers.length ? rankList(rankCounts(payers, id => segmentOf(lead(id))), payers.length) : reportNote('No payment with a person match.'),
+      'The qualification tag now of each person with a payment in the period.') +
+    card('Session status', rankList(rankCounts(sessions, s => s.start.paymentStatus || s.start.status || 'No status'), sessions.length, 'No Checkout sessions in this period.')) +
+    card('Promotion codes', reportTable(['Codes issued', 'With a redemption', 'Redemption rate', 'Redemptions', 'Active', 'Linked to a person'],
+      [[number(codes.length), number(codes.filter(r => r.uses > 0).length), percent(codes.filter(r => r.uses > 0).length, codes.length), number(codes.reduce((a, r) => a + r.uses, 0)),
+        number(codes.filter(r => r.status === 'Active').length), percent(codes.filter(r => r.person).length, codes.length)]]) +
+      (topCodes.some(r => r.uses > 0) ? reportTable(['Code', 'Redemptions', 'Status', 'Person'], topCodes.filter(r => r.uses > 0).map(r => [r.code || r.id, number(r.uses), r.status || '-', personButton(r)])) : ''),
+      'Codes issued in the period. Redemptions use the current status of the code.') +
+    card('Person matches', reportTable(['Record', 'Linked', 'Total', 'Match rate'],
+      [...groups(rows, r => r.type)].map(([type, events]) => {
+        const linked = events.filter(r => r.person).length;
+        return [SOURCE_TYPES.stripe[type], number(linked), number(events.length), percent(linked, events.length)];
+      })), 'A record can have a person match even when related records do not.') +
+    card('How records are matched', rankList(rankCounts(rows.filter(r => r.match), r => r.match), rows.filter(r => r.match).length, 'No person matches.'));
+}
+
+/* ---------- Tally ---------- */
+const TALLY_META = /^(Submission ID|Respondent ID|Submitted at|Tally status|Tally captured at|Tally answers by question ID|linkedin-id|linkedin-id-auto|source|utm_\w+)$/i;
+// The answers of one submission: Map(question -> {values}). A multiple-choice question has one field for each option with TRUE or FALSE.
+function tallyQA(r) {
+  if (r.qa) return r.qa;
+  const qa = new Map();
+  for (const [field, raw] of Object.entries(r.payload)) {
+    if (TALLY_META.test(field) || FORM_IDS.includes(field)) continue;
+    const option = field.match(/^(.*?)\s+\((.+)\)$/);
+    if (option && (typeof raw === 'boolean' || /^(true|false)$/i.test(String(raw)))) {
+      if (!qa.has(option[1])) qa.set(option[1], {values: [], choice: true});
+      if (raw === true || /^true$/i.test(String(raw))) qa.get(option[1]).values.push(option[2]);
+      continue;
+    }
+    if (raw == null || raw === '' || typeof raw === 'object' && !Array.isArray(raw)) continue;
+    const values = (Array.isArray(raw) ? raw : [raw]).map(v => String(v).trim()).filter(Boolean);
+    if (values.length) qa.set(field, {values, choice: false});
+  }
+  return r.qa = qa;
+}
+const answered = a => a && a.values.length > 0;
+// Questions of a form that have a short list of answers. Free text stays in the submission details.
+function tallyChoices(rows) {
+  const questions = new Map();
+  for (const r of rows) for (const [q, a] of tallyQA(r)) {
+    if (!questions.has(q)) questions.set(q, {n: 0, values: [], choice: a.choice, long: 0});
+    const e = questions.get(q);
+    e.choice ||= a.choice;
+    if (!answered(a)) continue;
+    e.n++;
+    e.values.push(...a.values);
+    if (a.values.some(v => v.length > 80 || v.includes('@') || /^https?:/i.test(v))) e.long++;
+  }
+  return [...questions].filter(([, e]) => e.n >= 2 && (e.choice || (e.long === 0 && new Set(e.values).size <= 12 && new Set(e.values).size < e.values.length)))
+    .map(([q, e]) => ({question: q, n: e.n, ranks: rankCounts(e.values, x => x)})).sort((a, b) => b.n - a.n);
+}
+function tallyKpis(rows) {
+  const complete = countType(rows, 'completed'), partial = countType(rows, 'partial');
+  const people = new Set(rows.map(r => r.person ?? r.respondent ?? r.id));
+  return [kpi('Submissions', rows.length), kpi('Complete', complete), kpi('Partial', partial),
+    kpi('Completion rate', ratio(complete, complete + partial), 'p', 'Complete divided by complete and partial'),
+    kpi('Respondents', people.size, 'n', 'People or respondent IDs'), kpi('Linked to a person', ratio(rows.filter(r => r.person).length, rows.length), 'p')];
+}
+function tallyCards(rows, ctx) {
+  const complete = rows.filter(r => r.type === 'completed');
+  const formBreakdown = [...groups(rows, r => r.group)].map(([form, submissions]) => {
+    const c = countType(submissions, 'completed'), p = countType(submissions, 'partial');
+    return [form, number(c), number(p), percent(c, c + p), number(new Set(submissions.map(r => r.person ?? r.respondent ?? r.id)).size), number(submissions.filter(r => r.person).length)];
+  });
+  const paths = [...groups(complete.filter(r => r.person && r.at != null), r => r.person).values()];
+  const steps = [['research', 'quiz'], ['quiz', 'apply'], ['research', 'apply']].map(([from, to]) => {
+    const starters = paths.filter(path => path.some(r => r.form === from));
+    const gaps = [];
+    const continued = starters.filter(path => {
+      const first = path.find(r => r.form === from), next = path.find(r => r.form === to && r.at > first.at);
+      if (next) gaps.push(next.at - first.at);
+      return !!next;
+    }).length;
+    return [`${FORM_NAMES[from]} → ${FORM_NAMES[to]}`, number(starters.length), number(continued), percent(continued, starters.length), medianDuration(gaps)];
+  });
+  const sources = [...groups(rows, r => r.channel)].map(([name, list]) => {
+    const c = countType(list, 'completed');
+    return [name, number(list.length), number(c), percent(c, list.length)];
+  }).sort((a, b) => Number(b[1].replace(/,/g, '')) - Number(a[1].replace(/,/g, '')));
+  const people = [...new Set(rows.map(r => r.person).filter(Boolean))];
+  const lead = id => ctx.byPerson.get(String(id));
+  const forms = [...groups(rows, r => r.form)];
+  const answersByForm = forms.map(([form, items]) => ({form, choices: tallyChoices(items).slice(0, 14)})).filter(f => f.choices.length);
+  const dropoff = forms.map(([form, items]) => {
+    const partial = items.filter(r => r.type === 'partial'), done = items.filter(r => r.type === 'completed');
+    if (!partial.length || !done.length) return null;
+    const questions = new Set(items.flatMap(r => [...tallyQA(r).keys()]));
+    const table = [...questions].map(q => {
+      const c = done.filter(r => answered(tallyQA(r).get(q))).length, p = partial.filter(r => answered(tallyQA(r).get(q))).length;
+      return {q, c: c / done.length, p: p / partial.length};
+    }).sort((a, b) => b.p - a.p).slice(0, 20);
+    return {form, partial: partial.length, done: done.length, table};
+  }).filter(Boolean);
+  return card('Submissions by form', reportTable(['Form', 'Complete', 'Partial', 'Completion', 'Respondents', 'Linked to a person'], formBreakdown), '', true) +
+    card('Sources', reportTable(['Source', 'Submissions', 'Complete', 'Completion'], sources.slice(0, 12)), 'The source or utm_source field of the submission.') +
+    card('Progress between forms', reportTable(['Steps', 'People at the first step', 'Went on', 'Share', 'Median time between'], steps),
+      'A person must complete both forms in this period. This table uses CRM person matches.') +
+    card('Where the respondents are now', people.length ? rankList(rankCounts(people, id => lead(id)?.stage || 'No BAIN stage tag'), people.length) : reportNote('No submission with a person match.'),
+      'The stage tag now of each person with a submission in the period.') +
+    card('Qualification of the respondents', people.length ? rankList(rankCounts(people, id => segmentOf(lead(id))), people.length) : reportNote('No submission with a person match.')) +
+    hourChart('Complete submissions by hour', complete) + weekdayChart('Complete submissions by weekday', complete) +
+    (dropoff.length ? card('Where partial submissions stop', dropoff.map(d => `<details${dropoff.length === 1 ? ' open' : ''}><summary>${esc(d.form)} <span class="report-note">(${number(d.done)} complete, ${number(d.partial)} partial)</span></summary>
+      ${reportTable(['Question', 'Answered in complete', 'Answered in partial'], d.table.map(t => [trunc(t.q, 110), pct(t.c), pct(t.p)]))}</details>`).join(''),
+      'The share of submissions that answered each question. A question with a low share among partial submissions is near the point where people stop.', true) : '') +
+    (answersByForm.length ? card('Answers to the questions', answersByForm.map(f => `<details${answersByForm.length === 1 ? ' open' : ''}><summary>${esc(FORM_NAMES[f.form] || f.form)} <span class="report-note">(${f.choices.length} questions)</span></summary>
+      <div class="report-questions">${f.choices.map(c => `<details><summary>${esc(trunc(c.question, 120))} <span class="report-note">(${number(c.n)})</span></summary>${rankList(c.ranks, c.n, '', 12)}</details>`).join('')}</div></details>`).join(''),
+      'Questions with a short list of answers, complete and partial submissions together. A person can select more than one answer.', true) : '');
+}
+
+/* ---------- Website ---------- */
+function deviceOf(agent) {
+  if (!agent) return null;
+  const device = /iPad|Tablet/i.test(agent) ? 'Tablet' : /Mobi|Android|iPhone/i.test(agent) ? 'Mobile' : 'Desktop';
+  const browser = /LinkedInApp/i.test(agent) ? 'LinkedIn app' : /Edg\//.test(agent) ? 'Edge' : /OPR\/|Opera/.test(agent) ? 'Opera'
+    : /Firefox\//.test(agent) ? 'Firefox' : /Chrome\/|CriOS/.test(agent) ? 'Chrome' : /Safari\//.test(agent) ? 'Safari' : 'Other';
+  return {device, browser};
+}
+function visitsOf(opens) {
+  return [...groups(opens.filter(r => r.visit), r => r.visit)].map(([id, list]) => ({id, list, first: list[0], last: list[list.length - 1], pages: new Set(list.map(r => r.page)).size}));
+}
+function websiteKpis(rows, ctx) {
+  const opens = rows.filter(r => r.type === 'page.opened'), visits = visitsOf(opens), clicks = rows.filter(r => r.type === 'link.clicked');
+  const paid = clicks.filter(r => ctx.outcomes.get(r.click)?.paid).length;
+  return [kpi('Page opens', opens.length), kpi('Visits', visits.length, 'n', 'Visit IDs of the page opens'),
+    kpi('Pages per visit', visits.length ? opens.filter(r => r.visit).length / visits.length : null),
+    kpi('Single-page visits', ratio(visits.filter(v => v.list.length === 1).length, visits.length), 'p'),
+    kpi('Payment link clicks', clicks.length), kpi('Clicks with a payment', paid, 'n', 'Joined by the click ID')]
+    .map(k => k.label === 'Pages per visit' && k.n != null ? {...k, value: (Math.round(k.n * 10) / 10).toLocaleString('en')} : k);
+}
+function websiteCards(rows, ctx, periodRows) {
+  const opens = rows.filter(r => r.type === 'page.opened'), clicks = rows.filter(r => r.type === 'link.clicked');
+  const visits = visitsOf(opens);
+  const previous = new Map();
+  // Keep the full sequence so that the site filter can show a transition from another site.
+  for (const r of periodRows) {
+    if (r.type !== 'page.opened' || !r.visit) continue;
+    if (previous.has(r.visit)) previous.set(r, previous.get(r.visit));
+    previous.set(r.visit, r.page);
+  }
+  const moves = opens.flatMap(r => {
+    const from = r.referrer || previous.get(r);
+    return from && r.page && from !== r.page ? [`${from} → ${r.page}`] : [];
+  });
+  const sourceName = r => r.channel === 'No source' ? r.referrerHost || r.channel : r.channel;
+  const sources = [...groups(rows, sourceName)].map(([name, list]) => {
+    const o = list.filter(r => r.type === 'page.opened');
+    return {name, opens: o.length, visits: new Set(o.map(r => r.visit).filter(Boolean)).size, clicks: list.filter(r => r.type === 'link.clicked').length};
+  }).sort((a, b) => b.opens + b.clicks - a.opens - a.clicks).slice(0, 12)
+    .map(s => [s.name, number(s.opens), number(s.visits), number(s.clicks), percent(s.clicks, s.opens)]);
+  const lengths = visits.filter(v => v.list.length > 1).map(v => v.last.at - v.first.at);
+  const devices = opens.map(r => deviceOf(r.agent)).filter(Boolean);
+  const people = [...new Set(opens.map(r => r.person).filter(Boolean))];
+  const lead = id => ctx.byPerson.get(String(id));
+  const returning = people.filter(id => opens.filter(r => r.person === id && r.visit).map(r => r.visit).filter((v, i, all) => all.indexOf(v) === i).length > 1).length;
+  return funnelCard('Visit to payment link click', [['Page opens', opens.length], ['Visits', visits.length], ['Payment link clicks', clicks.length], ['Clicks with a payment', clicks.filter(r => ctx.outcomes.get(r.click)?.paid).length]],
+    'The steps count different records, so a step can be larger than the step before.') +
+    card('Pages with the most opens', rankList(rankCounts(opens, r => r.page || 'Page unknown'), opens.length)) +
+    card('Entry pages', rankList(rankCounts(visits, v => v.first.page || 'Page unknown'), visits.length, 'No visit IDs in this period.'), 'The first page of each visit.') +
+    card('Exit pages', rankList(rankCounts(visits, v => v.last.page || 'Page unknown'), visits.length, 'No visit IDs in this period.'), 'The last page of each visit.') +
+    card('Page transitions', rankList(rankCounts(moves, x => x), null, 'No page transitions in this period.'), 'A transition uses a referrer or the previous page in the same visit.') +
+    card('Traffic sources', sources.length ? reportTable(['Source', 'Page opens', 'Visits', 'Payment link clicks', 'Clicks per open'], sources) : reportNote('No records in this period.'),
+      'Each event uses its source tag or its referrer.', true) +
+    card('Payment link clicks to payment', outcomeTable(clicks, ctx.outcomes), 'A click joins a session by the click ID.') +
+    card('Referrers', rankList(rankCounts(rows.filter(r => r.referrerHost), r => r.referrerHost), null, 'No referrers in this period.')) +
+    (rows.some(r => r.campaign) ? card('Campaigns', rankList(rankCounts(rows.filter(r => r.campaign), r => r.campaign))) : '') +
+    (rows.some(r => r.medium) ? card('Media', rankList(rankCounts(rows.filter(r => r.medium), r => r.medium))) : '') +
+    (devices.length ? card('Devices', rankList(rankCounts(devices, d => d.device), devices.length)) + card('Browsers', rankList(rankCounts(devices, d => d.browser), devices.length)) : '') +
+    card('Visit length', visits.length ? reportTable(['Visits', 'Single-page', 'With 2 or more pages', 'Median length of a multi-page visit'],
+      [[number(visits.length), number(visits.filter(v => v.list.length === 1).length), number(visits.filter(v => v.list.length > 1).length), medianDuration(lengths)]]) : reportNote('No visit IDs in this period.')) +
+    card('Known visitors', people.length ? reportTable(['People with a page open', 'With 2 or more visits'], [[number(people.length), number(returning)]]) +
+      rankList(rankCounts(people, id => segmentOf(lead(id))), people.length) : reportNote('No page open with a person match.'),
+      'The qualification tag now of each person.') +
+    hourChart('Page opens by hour', opens) + weekdayChart('Page opens by weekday', opens);
+}
+
+const SOURCE_REPORT = {
+  linkedin: {kpis: linkedinKpis, cards: linkedinCards}, stripe: {kpis: stripeKpis, cards: stripeCards},
+  tally: {kpis: tallyKpis, cards: tallyCards}, website: {kpis: websiteKpis, cards: websiteCards}
+};
+
+/* ---------- the ledger ---------- */
+function tallyAnswers(r) {
+  const entries = Object.entries(r.payload).filter(([field, value]) => value != null && value !== '' && !FORM_IDS.includes(field));
+  if (!entries.length) return '-';
+  return `<details class="report-answer"><summary>Show answers</summary><dl class="qa">${entries.map(([key, value]) =>
+    `<dt>${esc(key)}</dt><dd>${esc(typeof value === 'object' ? JSON.stringify(value) : value)}</dd>`).join('')}</dl></details>`;
+}
+function ledgerCells(source, r) {
+  if (source === 'linkedin') return [
+    esc(r.group),
+    r.plainId ? `<button class="btn" type="button" data-report-linkedin="${esc(r.plainId)}">${esc(r.plainId)}</button>` : '-',
+    esc(r.type === 'connected' ? (r.text ? `Invitation: ${r.text}` : 'Connected') : r.text || '-')
+  ];
+  if (source === 'tally') return [esc(r.group), `<span class="mono">${esc(r.id)}</span>`, reportPerson(r), tallyAnswers(r)];
+  if (source === 'stripe') {
+    const detail = r.type === 'promo' ? [r.id, r.status, `${number(r.uses)} uses`] : [r.session !== r.id ? r.session : '', r.paymentStatus || r.status, r.click];
+    return [esc(r.group), `<span class="mono">${esc(r.code || r.id)}</span>
+      <div class="report-note">${detail.filter(Boolean).map(esc).join('<br>')}</div>`, reportPerson(r), esc(stripeMoney(r.amount, r.currency))];
+  }
+  return [esc(r.page || '-'), esc(r.referrer || '-'), esc(r.campaign || r.channel), reportPerson(r)];
+}
+function renderLedger() {
+  const source = reportSource, kind = $('ledger-type').value, term = $('ledger-search').value.trim().toLowerCase();
+  const sourceTypes = SOURCE_TYPES[source];
+  const matches = reportRows.filter(r => (!kind || sourceTypes[r.type] === kind) && (!term ||
+    [r.id, r.group, r.plainId, r.person, r.text, r.match, r.code, r.status, r.session, r.click, r.page,
+      r.referrer, r.channel, r.campaign, sourceTypes[r.type], r.payload && JSON.stringify(r.payload)]
+      .some(value => String(value ?? '').toLowerCase().includes(term))));
+  const limit = Math.max(0, Math.ceil(matches.length / REPORT_PAGE) - 1);
+  reportPage = Math.min(reportPage, limit);
+  const offset = reportPage * REPORT_PAGE, pageRows = matches.slice(offset, offset + REPORT_PAGE);
+  const headings = ['Time (UTC)', 'Type', ...REPORTS[source].columns];
+  $('ledger-head').innerHTML = `<tr>${headings.map(h => `<th scope="col">${esc(h)}</th>`).join('')}</tr>`;
+  $('ledger-count').textContent = matches.length ? `${number(offset + 1)}-${number(offset + pageRows.length)} of ${number(matches.length)} records` : '0 records';
+  $('ledger-rows').innerHTML = pageRows.map(r => {
+    const cells = [r.at == null ? '-' : `<span class="mono">${time16(iso(r.at))}</span>`, esc(sourceTypes[r.type]), ...ledgerCells(source, r)];
+    return `<tr>${cells.map(c => `<td>${c}</td>`).join('')}</tr>`;
+  }).join('') || `<tr><td class="empty" colspan="${headings.length}">No records match these filters.</td></tr>`;
+  $('ledger-pager').innerHTML = limit ? `<button class="btn" type="button" data-ledger-step="-1"${reportPage === 0 ? ' disabled' : ''}>Previous</button>
+    <span class="mono">Page ${number(reportPage + 1)} of ${number(limit + 1)}</span>
+    <button class="btn" type="button" data-ledger-step="1"${reportPage === limit ? ' disabled' : ''}>Next</button>` : '';
+}
+
+/* ---------- show a source ---------- */
+function renderSource(data, bounds) {
+  const source = reportSource, config = REPORTS[source], compare = bounds.start != null;
+  const all = data.rows.filter(r => bounds.start == null || (r.at != null && r.at >= bounds.prevStart && r.at < bounds.end)).sort(byTime);
+  const dated = compare ? all.filter(r => r.at >= bounds.start) : all;
+  const earlier = compare ? all.filter(r => r.at < bounds.start) : [];
+  const group = $('report-group'), kept = reportFilters.get(source) || '';
+  const available = [...new Set(dated.map(r => r.group))].sort();
+  if (kept && !available.includes(kept)) available.push(kept);
+  group.innerHTML = selectOptions(available, config.all);
+  group.value = kept;
+  $('report-group-label').hidden = available.length === 0;
+  $('report-group-title').textContent = config.group;
+  const rows = kept ? dated.filter(r => r.group === kept) : dated;
+  const before = kept ? earlier.filter(r => r.group === kept) : earlier;
+  reportRows = rows.slice().reverse();
+  const ctx = {
+    kept, outcomes: data.outcomes || new Map(),
+    leads: kept && source === 'linkedin' ? leads.filter(l => l.account === kept) : leads,
+    byPlain: new Map(leads.filter(l => l.plainId).map(l => [String(l.plainId), l])),
+    byPerson: new Map(leads.filter(l => l.personId != null).map(l => [String(l.personId), l]))
+  };
+  const impl = SOURCE_REPORT[source];
+  const now = impl.kpis(rows, ctx), prior = compare ? impl.kpis(before, ctx) : null;
+  let note = data.note || '';
+  if (source === 'website' && !dated.some(r => r.type === 'page.opened')) {
+    note = ['The CRM has no page opens in this period. This report only counts events that the CRM receives.', note].filter(Boolean).join(' ');
+  } else if (!dated.length && !note) {
+    note = 'There are no records for this source in this period.';
+  }
+  if (source === 'tally' && bounds.start != null) {
+    const undated = data.rows.filter(r => r.at == null && (!kept || r.group === kept)).length;
+    if (undated) note = `${note} ${number(undated)} submissions have no date. Select All time to see them.`.trim();
+  }
+  $('report-status').innerHTML = note ? `<p class="report-empty">${esc(note)}</p>` : '';
+  $('report-metrics').innerHTML = now.map((k, i) => {
+    const delta = deltaText(k, prior?.[i], bounds);
+    return `<div class="report-metric"><span>${esc(k.label)}</span><strong>${esc(k.value)}</strong>${k.help ? `<small>${esc(k.help)}</small>` : ''}${delta ? `<small class="delta">${esc(delta)}</small>` : ''}</div>`;
+  }).join('');
+  $('report-analysis').innerHTML = trendChart(source, rows, bounds) + impl.cards(rows, ctx, dated);
+  $('ledger-title').textContent = config.ledger;
+  $('ledger-search').placeholder = config.search;
+  const kind = $('ledger-type').value;
+  $('ledger-type').innerHTML = selectOptions(Object.values(SOURCE_TYPES[source]), 'All types');
+  $('ledger-type').value = Object.values(SOURCE_TYPES[source]).includes(kind) ? kind : '';
+  renderLedger();
+  $('report-content').hidden = false;
+}
+async function loadReport() {
+  if (!crmReady) return;
+  const source = reportSource, version = authVersion, request = ++reportRequest;
+  const period = $('report-period').value || '30', bounds = reportBounds(period);
+  // Tally includes partial submissions without a submitted_at date. Reuse the full read for each period.
+  const key = source === 'tally' ? source : `${source}/${period}/${bounds.end}`;
+  $('report-content').hidden = true;
+  $('report-group-label').hidden = true;
+  $('report-status').innerHTML = '<p class="report-empty">Reading source data…</p>';
+  try {
+    if (!reportCache.has(key)) reportCache.set(key, readSource(source, bounds));
+    const pending = reportCache.get(key);
+    const data = await pending.catch(error => {
+      if (reportCache.get(key) === pending) reportCache.delete(key);
+      throw error;
+    });
+    if (version !== authVersion || request !== reportRequest) return;
+    renderSource(data, bounds);
+    setHealth(`${REPORTS[source].title} report`, !data.note, data.note || `${number(data.rows.length)} records read.`);
+  } catch (e) {
+    if (version !== authVersion || request !== reportRequest) return;
+    const message = source === 'stripe' && MISSING_TABLE.includes(e.code)
+      ? 'The Stripe activity or promotion code table is not available in CRM.' : e.message;
+    setHealth(`${REPORTS[source].title} report`, false, message);
+    $('report-status').innerHTML = `<div class="report-empty">The CRM cannot read this source. ${esc(message)} <button class="btn" type="button" id="retry-report">Try again</button></div>`;
+    $('retry-report').onclick = loadReport;
+  }
+}
+// LinkedIn has two views: the analytics and the list of contacts with their next actions.
+function setView(view) {
+  reportView = view;
+  const contacts = reportSource === 'linkedin' && view === 'contacts';
+  $('source-report').hidden = contacts;
+  $('contacts').hidden = !contacts;
+  $('li-view').hidden = reportSource !== 'linkedin';
+  for (const button of $('li-view').querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', String(button.dataset.view === view));
+}
+function selectReport(source) {
+  reportSource = source;
+  const config = REPORTS[source];
+  $('report-title').textContent = config.title;
+  $('report-description').textContent = config.description;
+  for (const button of $('source-nav').querySelectorAll('[data-source]')) button.setAttribute('aria-pressed', String(button.dataset.source === source));
+  $('ledger-type').value = '';
+  $('ledger-search').value = '';
+  reportPage = 0;
+  setView('analytics');
+  void loadReport();
+}
+$('source-nav').addEventListener('click', e => {
+  const source = e.target.closest('[data-source]')?.dataset.source;
+  if (!source || (source === reportSource && reportView === 'analytics') || !crmReady) return;
+  closePanel();
+  if (source === reportSource) setView('analytics'); else selectReport(source);
+});
+$('li-view').addEventListener('click', e => {
+  const view = e.target.closest('[data-view]')?.dataset.view;
+  if (view && view !== reportView) { closePanel(); setView(view); }
+});
+$('report-period').onchange = () => { reportPage = 0; void loadReport(); };
+$('report-group').onchange = e => {
+  reportFilters.set(reportSource, e.target.value);
+  reportPage = 0;
+  void loadReport();
+};
+$('ledger-type').onchange = $('ledger-search').oninput = () => { reportPage = 0; renderLedger(); };
+$('ledger-pager').addEventListener('click', e => {
+  if (!e.target.dataset.ledgerStep) return;
+  const step = e.target.dataset.ledgerStep;
+  reportPage += Number(step);
+  renderLedger();
+  ($('ledger-pager').querySelector(`[data-ledger-step="${step}"]:enabled`) || $('ledger-pager').querySelector('button:enabled'))?.focus();
+});
+// A person or a lead in a report opens the card of the lead.
+let contactLookup = 0;
+$('source-report').addEventListener('click', async e => {
+  const button = e.target.closest('button');
+  if (!button) return;
+  const {reportPerson: person, reportLinkedin: linkedinId, leadId} = button.dataset;
+  if (leadId) { const lead = leads.find(l => l.id === leadId); if (lead) openLead(lead.id, lead); return; }
+  if (!person && !linkedinId) return;
+  const version = authVersion, request = ++contactLookup, source = reportSource;
+  button.disabled = true;
+  try {
+    const known = leads.find(l => person ? String(l.personId) === String(person) : String(l.plainId) === String(linkedinId));
+    if (known) { openLead(known.id, known); return; }
+    const column = person ? 'person_id' : 'linkedin_plain_id';
+    const value = person || linkedinId;
+    const {data, error} = await sb.from('crm_contact_directory').select('person_id,account_id,member_id,linkedin_plain_id,account,name,headline,company,picture,linkedin_public_id,country')
+      .eq(column, value).limit(1).maybeSingle();
+    if (version !== authVersion || request !== contactLookup || source !== reportSource) return;
+    if (error) throw dbError(error);
+    if (!data) throw new Error('No contact matches this record.');
+    const lead = toBainLead(data);
+    openLead(lead.id, lead);
+  } catch (error) {
+    if (version === authVersion && request === contactLookup && source === reportSource) alert(error.message);
+  } finally { button.disabled = false; }
+});
+
 function toLead(r) {
   const l = {
     id: r.person_id != null ? `person-${r.person_id}` : `${r.account_id}-${r.member_id}`, personId: r.person_id ?? null, accountId: r.account_id, memberId: r.member_id,
@@ -470,6 +1380,10 @@ async function loadAll(teamCheck = Promise.resolve()) {
   renderColumnPicker();
   if (listScope === 'bain') renderHead();
   $('start').hidden = true; $('app').hidden = false; $('act').hidden = false;
+  $('source-nav').hidden = false;
+  reportCache.clear();
+  crmReady = true;
+  void loadReport();
   allCountries = null;
   buildFilters();
   if (listScope === 'all') { renderCountryOptions(); void loadCountries(); queueContactSearch(); }
@@ -501,6 +1415,8 @@ $('reload').onclick = start;
 
 function clearCRM() {
   authVersion++;
+  crmReady = false; reportRequest++; reportCache.clear(); reportFilters.clear();
+  $('source-nav').hidden = true; $('report-content').hidden = true; $('report-status').innerHTML = '';
   leads = []; current = null;
   activeCard = null; contactRows = []; contactRequest++; allCountries = null; countryRequest = null;
   directoryAvailable = false;
@@ -635,8 +1551,7 @@ function setListScope(scope, read = true) {
   const all = scope === 'all';
   contactRequest++;
   contactRows = []; contactPage = 0; page = 0;
-  $('scope-bain').setAttribute('aria-pressed', String(!all));
-  $('scope-all').setAttribute('aria-pressed', String(all));
+  $('contact-scope').value = scope;
   $('q').placeholder = all ? 'Search name, company, LinkedIn' : 'Search name, company, LinkedIn, title, last messages';
   for (const id of ['funnel', 'f-account', 'f-label', 'f-status', 'replied-filter', 'reply-filter', 'us-filter', 'cols']) $(id).hidden = all;
   renderCountryOptions();
@@ -650,8 +1565,7 @@ function setListScope(scope, read = true) {
     render();
   }
 }
-$('scope-bain').onclick = () => { if (listScope !== 'bain') setListScope('bain'); };
-$('scope-all').onclick = () => { if (listScope !== 'all') setListScope('all'); };
+$('contact-scope').onchange = e => { if (e.target.value !== listScope) setListScope(e.target.value); };
 
 function queueContactSearch(delay = 0) {
   if (!sessionUser || listScope !== 'all') return;
@@ -1370,8 +2284,8 @@ async function loadCard(l) {
   })();
   try { await l.card; } catch (e) { l.card = null; throw e; }
 }
-function openLead(id) {
-  const l = (listScope === 'all' ? contactRows : leads).find(x => x.id === id); if (!l) return;
+function openLead(id, known) {
+  const l = known || (listScope === 'all' ? contactRows : leads).find(x => x.id === id); if (!l) return;
   const card = activeCard = {lead: l};
   current = id;
   const initials = l.name.split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase();
