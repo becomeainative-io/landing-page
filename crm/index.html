@@ -373,8 +373,7 @@ const countryNames = new Intl.DisplayNames(['en'], {type: 'region', fallback: 'n
 const countryLabel = country => country === '' ? 'Country unknown' :
   (/^[a-z]{2}$/.test(country) ? countryNames.of(country.toUpperCase()) : null) ||
   country.replace(/\p{L}[\p{L}\p{M}]*/gu, word => word[0].toUpperCase() + word.slice(1));
-const BAIN_COLUMNS = 'account_id,member_id,linkedin_plain_id,account,name,headline,job,company,location,country,picture,linkedin_public_id,labels,connected_at,invitation_message,messages,replied,last_at,last_from_lead,lead_text,lead_at,us_text,us_at,person_id,tags,bain_tags,stage_tag,stage_weight,stage_at';
-let replyStatus = new Map();
+const BAIN_COLUMNS = 'account_id,member_id,linkedin_plain_id,account,name,headline,job,company,location,country,picture,linkedin_public_id,labels,connected_at,invitation_message,messages,replied,last_at,last_from_lead,lead_text,lead_at,us_text,us_at,person_id,tags,bain_tags,stage_tag,stage_weight';
 // crm.people.owner by person ID. A lead without an owner is not a connection of Vadym or Lana.
 let owners = new Map();
 const NO_OWNER = 'No owner';
@@ -410,7 +409,7 @@ function timed(label, request) {
 }
 function resetHealth() {
   healthChecks.clear();
-  for (const name of ['Account access', 'Database', 'Lead list', 'Reply checks', 'Next actions', 'Kanbox sync', 'Tally sync'])
+  for (const name of ['Account access', 'Database', 'Lead list', 'Next actions', 'Kanbox sync', 'Tally sync'])
     healthChecks.set(name, {ok: false, detail: 'Not checked. Sign in and reload the CRM.'});
   renderHealth();
 }
@@ -438,33 +437,21 @@ document.addEventListener('click', e => {
 resetHealth();
 
 /* ---------- read the database ---------- */
-// The REST API gives at most 1000 rows in one answer, so the page reads in pages.
-// A view calculates all its rows again for each page. Thus the page sends the requests for all pages at the same time:
-// `pages` for the first read, then the number of pages of the last read of this view.
-// If the last page of a batch is full, the page sends the next batch.
+// Request the next page only after a full page. Each request can recalculate the view.
 const REST_PAGE = 1000;
-const pageHints = new Map();
-async function readAll(view, select, order, filter, pages = 1) {
+async function readAll(view, select, order, filter) {
   const version = authVersion;
-  const batch = Math.max(pages, pageHints.get(view) || 1);
   const out = [];
-  for (let first = 0; ; first += batch) {
+  for (let from = 0; ; from += REST_PAGE) {
     if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
-    const results = await Promise.all(Array.from({length: batch}, (_, i) => {
-      const from = (first + i) * REST_PAGE;
-      let q = sb.from(view).select(select).range(from, from + REST_PAGE - 1);
-      if (filter) q = filter(q);
-      for (const o of order) q = q.order(o);
-      return timed(`${view}, rows ${from}-${from + REST_PAGE - 1}`, q);
-    }));
-    for (const {error} of results) if (error) throw dbError(error);
-    for (const {data} of results) {
-      out.push(...data);
-      if (data.length < REST_PAGE) {
-        pageHints.set(view, Math.floor(out.length / REST_PAGE) + 1);
-        return out;
-      }
-    }
+    let q = sb.from(view).select(select).range(from, from + REST_PAGE - 1);
+    if (filter) q = filter(q);
+    for (const column of order) q = q.order(column);
+    const {data, error} = await timed(`${view}, rows ${from}-${from + REST_PAGE - 1}`, q);
+    if (error) throw dbError(error);
+    if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
+    out.push(...data);
+    if (data.length < REST_PAGE) return out;
   }
 }
 function dbError(e) {
@@ -572,7 +559,7 @@ async function readSource(source, bounds) {
   if (source === 'linkedin') {
     const [messages, accounts] = await Promise.all([
       readAll('crm_messages', 'account_id,message_id,conversation_id,linkedin_plain_id,created_at,from_lead,text,attachment_name',
-        ['created_at', 'account_id', 'message_id'], reportRange('created_at', span), 2),
+        ['created_at', 'account_id', 'message_id'], reportRange('created_at', span)),
       readAll('kanbox_accounts', 'id,person', ['id'])
     ]);
     const names = new Map(accounts.map(a => [a.id, a.person]));
@@ -1282,16 +1269,14 @@ function toLead(r) {
     leadMsg: r.lead_at ? {text: r.lead_text, at: r.lead_at} : null, leadAt: r.lead_at || '',
     usMsg: r.us_at ? {text: r.us_text, at: r.us_at} : null, usAt: r.us_at || '',
     tags: r.tags || [], bainTags: r.bain_tags || [],
-    stage: r.stage_tag || '', stageWeight: r.stage_weight ?? -1, stageAt: r.stage_at || ''
+    stage: r.stage_tag || '', stageWeight: r.stage_weight ?? -1
   };
   l.hay = [l.name, l.company, l.plainId, l.publicId, l.headline, l.job, l.location, ...l.tags, r.lead_text, r.us_text].join(' ').toLowerCase();
   return l;
 }
 function toBainLead(r) {
-  const l = toLead(r), s = replyStatus.get(`${l.accountId}-${l.memberId}`);
-  l.check = s?.decision ? {decision: s.decision, reason: s.reason || '', words: s.lead_words || '', at: s.checked_at || ''} : null;
+  const l = toLead(r);
   l.stopped = l.tags.includes(STOP);
-  l.status = l.stopped ? 'stop' : l.check?.decision || '';
   l.nextAction = l.personId != null ? nextActions.get(l.personId) || null : null;
   l.nextDue = l.nextAction?.due_at || '';
   // crm.people.owner (people-owner.sql): the account with the most recent conversation, where the lead is a connection.
@@ -1299,12 +1284,10 @@ function toBainLead(r) {
   if (l.stopped) { l.leadLast = false; l.hay += ' stop'; }
   return l;
 }
-// teamCheck: the check of the CRM access. The reads start at the same time as the check.
-// The page shows the data only after the check is successful.
-async function loadAll(teamCheck = Promise.resolve()) {
+async function loadAll() {
   if (!sessionUser || recovery) return;
   const version = authVersion;
-  for (const name of ['Database', 'Lead list', 'Reply checks', 'Next actions', 'Tag catalog', 'Kanbox sync', 'Tally sync']) setHealth(name, false, 'Check in progress.');
+  for (const name of ['Database', 'Lead list', 'Next actions', 'Tag catalog', 'Kanbox sync', 'Tally sync']) setHealth(name, false, 'Check in progress.');
   const t0 = performance.now();
   const checkedRead = async (name, ...args) => {
     const t = performance.now();
@@ -1318,34 +1301,29 @@ async function loadAll(teamCheck = Promise.resolve()) {
     }
   };
   let hasDirectory = true;
-  // About 1,400 BAIN leads on 1 Dec 2026: 2 pages for the lead list and the reply checks.
-  const reads = Promise.all([
-    checkedRead('Lead list', 'crm_bain_leads', BAIN_COLUMNS, ['person_id'], null, 2).catch(e => {
+  const tagRead = checkedRead('Tag catalog', 'tags', 'tag,scope,weight,description', ['tag']);
+  const [rows, runs, accounts, tagDefinitions, actions, ownerRows] = await Promise.all([
+    checkedRead('Lead list', 'crm_bain_leads', BAIN_COLUMNS, ['person_id']).catch(e => {
       if (e.code !== 'PGRST205' && e.code !== '42P01') throw e;
       hasDirectory = false;
-      return checkedRead('Lead list', 'crm_leads', BAIN_COLUMNS.replace(',country,', ','), ['person_id'], null, 2);
+      return checkedRead('Lead list', 'crm_leads', BAIN_COLUMNS.replace(',country,', ','), ['person_id']);
     }),
     readAll('sync_runs', 'id,source,account_id,status,finished_at,error', ['id']),
-    checkedRead('Reply checks', 'crm_lead_status', 'account_id,member_id,linkedin_plain_id,tags,stopped,decision,reason,lead_words,checked_at,n8n_execution_id', ['account_id', 'member_id'], null, 2),
     readAll('kanbox_accounts', 'id,person', ['id']),
-    checkedRead('Tag catalog', 'tags', 'tag,scope,weight,description', ['tag']),
+    tagRead,
     // If crm.next_actions is not readable, the Health panel shows it and the rest of the CRM works.
-    checkedRead('Next actions', 'next_actions', ACTION_COLUMNS, ['id']).catch(() => []),
-    // The owner of each tagged person. Only the triggers of people-owner.sql write it.
-    readAll('people', 'id,owner', ['id'], q => q.not('owner', 'is', null).neq('tags', '{}')).catch(() => [])
+    checkedRead('Next actions', 'next_actions', ACTION_COLUMNS, ['id'], q => q.in('status', OPEN_ACTION)).catch(() => []),
+    tagRead.then(definitions => {
+      const tags = definitions.filter(t => t.scope === 'bain').map(t => t.tag);
+      return tags.length ? readAll('people', 'id,owner', ['id'], q => q.overlaps('tags', tags)) : [];
+    }).catch(() => [])
   ]);
-  reads.catch(() => {}); // The error comes from the await below. A failed access check comes first.
-  await teamCheck;
-  const [rows, runs, statuses, accounts, tagDefinitions, actions, ownerRows] = await reads;
   if (version !== authVersion) return;
   setHealth('Database', true, `Read at ${new Date().toLocaleTimeString()} in ${Math.round(performance.now() - t0)} ms.`);
-  loadTimes = null;  // later requests, for example of a lead card, are not part of the load
   const recentRuns = runs.slice().reverse();
   syncHealth('kanbox', 'Kanbox sync', recentRuns, accounts);
   syncHealth('tally', 'Tally sync', recentRuns, accounts);
   setBainStages(tagDefinitions);
-  // Reply checks are diagnostic information. The database tag view defines the stage.
-  replyStatus = new Map(statuses.map(s => [`${s.account_id}-${s.member_id}`, s]));
   nextActions = new Map(actions.filter(a => OPEN_ACTION.includes(a.status)).map(a => [a.person_id, a]));
   owners = new Map(ownerRows.map(p => [p.id, p.owner]));
   leads = rows.map(toBainLead).sort((a, b) => a.name.localeCompare(b.name));
@@ -1370,35 +1348,39 @@ async function loadAll(teamCheck = Promise.resolve()) {
 
 /* ---------- start ---------- */
 async function start() {
-  if (!sessionUser || recovery) return;
+  if (!sessionUser || recovery || loadTimes) return;
   $('start').hidden = true;
   const version = authVersion;
   resetHealth();
   setHealth('Account access', false, 'Check in progress.');
+  const log = loadTimes = {t0: performance.now(), rows: []};
   try {
-    // The access check and the reads go at the same time. RLS gives no rows to a user without access.
-    loadTimes = {t0: performance.now(), rows: []};
-    const teamCheck = timed('is_team (access check)', sb.rpc('is_team')).then(({data, error}) => {
-      if (version !== authVersion) return;
-      if (error) throw dbError(error);
-      if (!data) throw new Error('This account has no CRM access. Ask the administrator to add your user ID to the CRM team.');
-      setHealth('Account access', true, 'This account has CRM access.');
-    });
-    await loadAll(teamCheck);
+    const {data, error} = await timed('is_team (access check)', sb.rpc('is_team'));
+    if (version !== authVersion) return;
+    if (error) throw dbError(error);
+    if (!data) throw new Error('This account has no CRM access. Ask the administrator to add your user ID to the CRM team.');
+    setHealth('Account access', true, 'This account has CRM access.');
+    await loadAll();
+  } catch (e) {
+    if (version !== authVersion) return;
+    setHealth(healthChecks.get('Account access').ok ? 'Database' : 'Account access', false, e.message);
+    $('start').hidden = false; $('app').hidden = true; $('err').textContent = e.message;
+  } finally {
+    if (loadTimes === log) loadTimes = null;
   }
-  catch (e) { loadTimes = null; if (version !== authVersion) return; setHealth(healthChecks.get('Account access').ok ? 'Database' : 'Account access', false, e.message); $('start').hidden = false; $('app').hidden = true; $('err').textContent = e.message; }
 }
 $('retry').onclick = start;
 $('reload').onclick = start;
 
 function clearCRM() {
   authVersion++;
+  loadTimes = null;
   crmReady = false; reportRequest++; reportCache.clear(); reportFilters.clear();
   $('source-nav').hidden = true; $('report-content').hidden = true; $('report-status').innerHTML = '';
   leads = []; current = null;
   activeCard = null; contactRows = []; contactRequest++; allCountries = null; countryRequest = null;
   directoryAvailable = false;
-  countrySelection.clear(); replyStatus.clear();
+  countrySelection.clear(); owners.clear(); nextActions.clear();
   $('q').value = ''; $('country-filter').open = false;
   setListScope('bain', false);
   $('panel').classList.remove('open');
@@ -2205,7 +2187,8 @@ async function loadPersonHistory(l) {
   const version = authVersion;
   l.history = (async () => {
     const [person, tags, types] = await Promise.all([
-      sb.from('people').select('id,tags').eq(l.personId != null ? 'id' : 'linkedin_plain_id', l.personId ?? l.plainId).limit(1),
+      l.personId != null || l.plainId ? sb.from('people').select('id,tags,owner')
+        .eq(l.personId != null ? 'id' : 'linkedin_plain_id', l.personId ?? l.plainId).limit(1) : {data: [], error: null},
       readAll('tags', 'tag,scope,description,weight', ['tag']),
       readAll('event_types', 'type,description', ['type'])
     ]);
@@ -2217,6 +2200,7 @@ async function loadPersonHistory(l) {
         : Promise.resolve({data: [], error: null})
     ]);
     if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
+    if (record) l.owner = record.owner || NO_OWNER;
     l.personRecord = record; l.tagDefinitions = tags; l.eventDefinitions = types; l.personEvents = events;
     // An error of the actions does not hide the tags and the events.
     l.personActions = actions.error ? [] : actions.data; l.actionsError = actions.error ? dbError(actions.error).message : '';
@@ -2298,7 +2282,9 @@ function openLead(id, known) {
     document.querySelectorAll('.pane[data-pane="conv"],.pane[data-pane="profile"],.pane[data-pane="forms"]').forEach(p => p.innerHTML = `<div class="sec" style="color:#B00020">Not read: ${esc(e.message)}</div>`);
   });
   loadPersonHistory(l).then(() => {
-    if (activeCard === card) showPersonHistory(card);
+    if (activeCard !== card) return;
+    showPersonHistory(card);
+    if (l.member) document.querySelector('.pane[data-pane="profile"]').innerHTML = profileSection(l);
   }).catch(e => {
     if (activeCard !== card) return;
     for (const key of ['tags', 'actions', 'events']) document.querySelector(`.pane[data-pane="${key}"]`).innerHTML =
