@@ -50,6 +50,8 @@ main{padding:0 clamp(16px,4vw,48px) 48px}
 #start p{color:var(--muted);margin:0 0 16px}
 #start form{display:grid;gap:10px}
 #start .err{color:#B00020;margin-top:12px;white-space:pre-wrap}
+#crm-loading{max-width:480px;margin:24px auto;color:var(--muted)}
+#crm-loading progress{display:block;width:100%;height:8px;margin-top:8px;accent-color:var(--pen)}
 .funnel{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));border:1px solid var(--rule);margin:20px 0}
 .stage{padding:14px 16px;border:0;border-right:1px solid var(--rule);background:var(--paper);text-align:left;color:inherit}
 .stage:last-child{border-right:0}
@@ -243,6 +245,10 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
     </form>
     <p id="auth-message" role="status" aria-live="polite"></p>
   </section>
+  <div id="crm-loading" hidden>
+    <label for="load-progress" id="load-count">Loading CRM, 0 requests complete</label>
+    <progress id="load-progress" value="0" max="54"></progress>
+  </div>
   <section id="start" hidden>
     <h2>The database did not answer</h2>
     <div class="err" id="err"></div>
@@ -401,6 +407,9 @@ function timed(label, request) {
   const done = ok => {
     if (log !== loadTimes) return;
     log.rows.push({label, start: t - log.t0, ms: performance.now() - t, ok});
+    const progress = $('load-progress');
+    progress.value = Math.min(log.rows.length, progress.max - 1);
+    $('load-count').textContent = `Loading CRM, ${log.rows.length} ${log.rows.length === 1 ? 'request' : 'requests'} complete`;
     log.rows.sort((a, b) => a.start - b.start);
     setHealth('Request times', true, log.rows.map(r =>
       `start +${Math.round(r.start)} ms, ${Math.round(r.ms)} ms: ${r.label}${r.ok ? '' : ' (error)'}`).join('\n'));
@@ -1350,6 +1359,10 @@ async function loadAll() {
 async function start() {
   if (!sessionUser || recovery || loadTimes) return;
   $('start').hidden = true;
+  const progress = $('load-progress');
+  progress.value = 0;
+  $('load-count').textContent = 'Loading CRM, 0 requests complete';
+  $('crm-loading').hidden = false;
   const version = authVersion;
   resetHealth();
   setHealth('Account access', false, 'Check in progress.');
@@ -1361,12 +1374,18 @@ async function start() {
     if (!data) throw new Error('This account has no CRM access. Ask the administrator to add your user ID to the CRM team.');
     setHealth('Account access', true, 'This account has CRM access.');
     await loadAll();
+    if (loadTimes !== log) return;
+    progress.max = log.rows.length;
+    progress.value = progress.max;
   } catch (e) {
     if (version !== authVersion) return;
     setHealth(healthChecks.get('Account access').ok ? 'Database' : 'Account access', false, e.message);
     $('start').hidden = false; $('app').hidden = true; $('err').textContent = e.message;
   } finally {
-    if (loadTimes === log) loadTimes = null;
+    if (loadTimes === log) {
+      loadTimes = null;
+      $('crm-loading').hidden = true;
+    }
   }
 }
 $('retry').onclick = start;
@@ -1375,6 +1394,7 @@ $('reload').onclick = start;
 function clearCRM() {
   authVersion++;
   loadTimes = null;
+  $('crm-loading').hidden = true;
   crmReady = false; reportRequest++; reportCache.clear(); reportFilters.clear();
   $('source-nav').hidden = true; $('report-content').hidden = true; $('report-status').innerHTML = '';
   leads = []; current = null;
