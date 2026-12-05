@@ -106,9 +106,6 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--pen);outline-off
 .report-questions{margin:8px 0 0}
 .report-questions details{border-top:1px solid var(--rule);padding:7px 0}
 #contacts{margin:8px 0 0}
-.view-switch{display:flex;margin:20px 0 0}
-.view-switch button+button{margin-left:-1px}
-.view-switch [aria-pressed=true]{background:var(--desk);border-bottom:2px solid var(--pen);font-weight:700}
 .report-card.wide{grid-column:1/-1}
 .report-axis{display:flex;gap:2px;margin-top:4px;color:var(--muted);font-size:10px}
 .report-axis span{flex:1;min-width:0;text-align:center;overflow:visible;white-space:nowrap}
@@ -212,10 +209,11 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
 <header>
   <h1>BAIN <span class="hand">CRM2</span></h1>
   <nav class="source-nav" id="source-nav" aria-label="CRM sources" hidden>
-    <button class="btn" type="button" data-source="linkedin" aria-controls="source-report" aria-pressed="true">LinkedIn</button>
-    <button class="btn" type="button" data-source="stripe" aria-controls="source-report" aria-pressed="false">Stripe</button>
-    <button class="btn" type="button" data-source="tally" aria-controls="source-report" aria-pressed="false">Tally</button>
-    <button class="btn" type="button" data-source="website" aria-controls="source-report" aria-pressed="false">Website</button>
+    <button class="btn" type="button" data-source="crm" aria-controls="contacts" aria-pressed="true">CRM</button>
+    <button class="btn" type="button" data-source="linkedin" aria-controls="source-report" aria-pressed="false">LinkedIn Analytics</button>
+    <button class="btn" type="button" data-source="stripe" aria-controls="source-report" aria-pressed="false">Stripe Analytics</button>
+    <button class="btn" type="button" data-source="tally" aria-controls="source-report" aria-pressed="false">Tally Analytics</button>
+    <button class="btn" type="button" data-source="website" aria-controls="source-report" aria-pressed="false">Website Analytics</button>
   </nav>
   <div class="health" id="health">
     <button class="btn" id="health-button" type="button" aria-controls="health-popup" aria-expanded="false" data-failed="true">Health: Failed</button>
@@ -251,11 +249,7 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
     <p style="margin-top:16px"><button class="btn primary" id="retry">Try again</button></p>
   </section>
   <section id="app" hidden>
-    <div class="view-switch" id="li-view" role="group" aria-label="LinkedIn view">
-      <button class="btn" type="button" data-view="analytics" aria-pressed="true">Analytics</button>
-      <button class="btn" type="button" data-view="contacts" aria-pressed="false">Contacts and actions</button>
-    </div>
-    <section id="source-report" aria-labelledby="report-title">
+    <section id="source-report" aria-labelledby="report-title" hidden>
       <div class="report-head">
         <div><h2 id="report-title">LinkedIn</h2><p class="report-note" id="report-description"></p></div>
         <div class="report-tools">
@@ -288,14 +282,8 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
         </section>
       </div>
     </section>
-    <section id="contacts" aria-label="LinkedIn contacts and actions" hidden>
+    <section id="contacts" aria-label="CRM: contacts and actions">
     <div id="contact-list">
-    <label class="list-view" id="list-scope" hidden>Contacts
-      <select id="contact-scope">
-        <option value="bain">BAIN leads</option>
-        <option value="all">All contacts</option>
-      </select>
-    </label>
     <div class="funnel" id="funnel"></div>
     <div class="filters">
       <input type="search" id="q" aria-label="Search contacts" placeholder="Search name, company, LinkedIn, title, last messages">
@@ -489,16 +477,16 @@ function dbError(e) {
    Each page has: key numbers with the change against the previous period, a trend chart, analysis cards, and a ledger of the records.
    All numbers come from the CRM tables. A card that has no data for the period shows no table. */
 const REPORTS = {
-  linkedin: {title: 'LinkedIn', description: 'Messages, replies, new connections and the pipeline of the LinkedIn accounts in Kanbox.', group: 'Account', all: 'All accounts',
+  linkedin: {title: 'LinkedIn Analytics', description: 'Messages, replies, new connections and the pipeline of the LinkedIn accounts in Kanbox.', group: 'Account', all: 'All accounts',
     ledger: 'Messages and connections', search: 'Message, account or LinkedIn ID', columns: ['Account', 'LinkedIn ID', 'Message'],
     series: [['Sent', ['sent']], ['Received', ['received']], ['New connections', ['connected']]]},
-  stripe: {title: 'Stripe', description: 'Payment link clicks, Checkout sessions, payments and promotion codes of the Cohort 4 offer.', group: 'Payment link', all: 'All payment links and codes',
+  stripe: {title: 'Stripe Analytics', description: 'Payment link clicks, Checkout sessions, payments and promotion codes of the Cohort 4 offer.', group: 'Payment link', all: 'All payment links and codes',
     ledger: 'Payment activity and codes', search: 'Code, session, event or person ID', columns: ['Payment link', 'Record', 'Person', 'Amount'],
     series: [['Link clicks', ['link.clicked']], ['Checkout sessions', ['checkout.session']], ['Payments', ['payment.succeeded']]]},
-  tally: {title: 'Tally', description: 'Complete and partial submissions of the research form, the quiz and the application form.', group: 'Form', all: 'All forms',
+  tally: {title: 'Tally Analytics', description: 'Complete and partial submissions of the research form, the quiz and the application form.', group: 'Form', all: 'All forms',
     ledger: 'Submissions', search: 'Submission ID, name or answer', columns: ['Form', 'Submission', 'Person', 'Answers'],
     series: [['Complete', ['completed']], ['Partial', ['partial']]]},
-  website: {title: 'Website', description: 'Page opens, visits, traffic sources and payment link clicks that the CRM records.', group: 'Site', all: 'All sites',
+  website: {title: 'Website Analytics', description: 'Page opens, visits, traffic sources and payment link clicks that the CRM records.', group: 'Site', all: 'All sites',
     ledger: 'Website events', search: 'Page, referrer, campaign or person ID', columns: ['Page or payment link', 'Referrer', 'Campaign', 'Person'],
     series: [['Page opens', ['page.opened']], ['Payment link clicks', ['link.clicked']]]}
 };
@@ -515,7 +503,7 @@ const reportNumber = new Intl.NumberFormat('en');
 const reportDate = new Intl.DateTimeFormat('en', {dateStyle: 'medium', timeZone: 'UTC'});
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const HOURS = Array.from({length: 24}, (_, h) => String(h).padStart(2, '0'));
-let reportSource = 'linkedin', reportRows = [], reportPage = 0, reportRequest = 0, crmReady = false, reportView = 'analytics';
+let reportSource = 'crm', reportRows = [], reportPage = 0, reportRequest = 0, crmReady = false;
 const reportCache = new Map();
 const reportFilters = new Map();
 const number = n => reportNumber.format(n);
@@ -1192,7 +1180,7 @@ function renderSource(data, bounds) {
   $('report-content').hidden = false;
 }
 async function loadReport() {
-  if (!crmReady) return;
+  if (!crmReady || reportSource === 'crm') return;
   const source = reportSource, version = authVersion, request = ++reportRequest;
   const period = $('report-period').value || '30', bounds = reportBounds(period);
   // Tally includes partial submissions without a submitted_at date. Reuse the full read for each period.
@@ -1219,36 +1207,27 @@ async function loadReport() {
     $('retry-report').onclick = loadReport;
   }
 }
-// LinkedIn has two views: the analytics and the list of contacts with their next actions.
-function setView(view) {
-  reportView = view;
-  const contacts = reportSource === 'linkedin' && view === 'contacts';
-  $('source-report').hidden = contacts;
-  $('contacts').hidden = !contacts;
-  $('li-view').hidden = reportSource !== 'linkedin';
-  for (const button of $('li-view').querySelectorAll('[data-view]')) button.setAttribute('aria-pressed', String(button.dataset.view === view));
-}
+// The CRM page is the list of contacts with their next actions. The other pages are the analytics of the sources.
 function selectReport(source) {
   reportSource = source;
+  const crm = source === 'crm';
+  $('contacts').hidden = !crm;
+  $('source-report').hidden = crm;
+  for (const button of $('source-nav').querySelectorAll('[data-source]')) button.setAttribute('aria-pressed', String(button.dataset.source === source));
+  if (crm) return;
   const config = REPORTS[source];
   $('report-title').textContent = config.title;
   $('report-description').textContent = config.description;
-  for (const button of $('source-nav').querySelectorAll('[data-source]')) button.setAttribute('aria-pressed', String(button.dataset.source === source));
   $('ledger-type').value = '';
   $('ledger-search').value = '';
   reportPage = 0;
-  setView('analytics');
   void loadReport();
 }
 $('source-nav').addEventListener('click', e => {
   const source = e.target.closest('[data-source]')?.dataset.source;
-  if (!source || (source === reportSource && reportView === 'analytics') || !crmReady) return;
+  if (!source || source === reportSource || !crmReady) return;
   closePanel();
-  if (source === reportSource) setView('analytics'); else selectReport(source);
-});
-$('li-view').addEventListener('click', e => {
-  const view = e.target.closest('[data-view]')?.dataset.view;
-  if (view && view !== reportView) { closePanel(); setView(view); }
+  selectReport(source);
 });
 $('report-period').onchange = () => { reportPage = 0; void loadReport(); };
 $('report-group').onchange = e => {
@@ -1371,7 +1350,6 @@ async function loadAll(teamCheck = Promise.resolve()) {
   owners = new Map(ownerRows.map(p => [p.id, p.owner]));
   leads = rows.map(toBainLead).sort((a, b) => a.name.localeCompare(b.name));
   directoryAvailable = hasDirectory;
-  $('list-scope').hidden = !hasDirectory;
   $('country-filter').hidden = !hasDirectory;
   if (!hasDirectory) {
     countrySelection.clear();
@@ -1551,7 +1529,6 @@ function setListScope(scope, read = true) {
   const all = scope === 'all';
   contactRequest++;
   contactRows = []; contactPage = 0; page = 0;
-  $('contact-scope').value = scope;
   $('q').placeholder = all ? 'Search name, company, LinkedIn' : 'Search name, company, LinkedIn, title, last messages';
   for (const id of ['funnel', 'f-account', 'f-label', 'f-status', 'replied-filter', 'reply-filter', 'us-filter', 'cols']) $(id).hidden = all;
   renderCountryOptions();
@@ -1565,7 +1542,6 @@ function setListScope(scope, read = true) {
     render();
   }
 }
-$('contact-scope').onchange = e => { if (e.target.value !== listScope) setListScope(e.target.value); };
 
 function queueContactSearch(delay = 0) {
   if (!sessionUser || listScope !== 'all') return;
