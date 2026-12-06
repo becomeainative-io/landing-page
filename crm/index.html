@@ -157,7 +157,9 @@ table{border-collapse:collapse;width:100%;min-width:1000px}
 .full{font-size:13px;white-space:pre-wrap;min-width:260px;max-width:420px;margin-top:4px}
 th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
 th{font:12px "IBM Plex Mono",monospace;color:var(--muted);font-weight:400;background:var(--desk);cursor:pointer;white-space:nowrap;position:sticky;top:0}
-.confidence-header{cursor:default}
+.confidence-sort{border:0;background:transparent;color:inherit;padding:0;font:inherit}
+[aria-sort=ascending]>.confidence-sort::after{content:" ↑"}
+[aria-sort=descending]>.confidence-sort::after{content:" ↓"}
 /* Column filters with checkboxes (Tags, Next Action). The panel is fixed, so that the scroll box of the table does not cut it. */
 .col-filter{display:inline-block;margin-left:6px;vertical-align:middle}
 .col-filter summary{list-style:none;display:block;min-width:62px;max-width:140px;padding:2px 20px 2px 6px;border:1px solid var(--rule-strong);background:var(--paper);color:var(--ink);font:12px "IBM Plex Mono",monospace;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative}
@@ -408,11 +410,11 @@ const ACTION_FILTERS = [['send_message:proposed', 'Send message, proposed'], ['s
 const ACTION_NAMES = {send_message: 'Send message', wait: 'Wait', human_review: 'Human review'};
 const ACTION_COLUMNS = 'id,person_id,type,status,due_at,text,reason,created_by,created_at';
 let nextActions = new Map();
-const actionConfidence = new Map();
 // The selected options of the Tags and Next Action column filters. An empty selection shows all leads.
 // A lead shows when it agrees with one or more of the selected options.
 const stageSelection = new Set();   // BAIN tags
 const actionSelection = new Set();  // keys of ACTION_FILTERS
+let confidenceSelection = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const day = s => (s || '').slice(0, 10);
 const time16 = s => (s || '').slice(0, 16).replace('T', ' ');
@@ -527,41 +529,12 @@ function confidenceText(confidence) {
 function confidenceLabel(confidence) {
   return confidence?.reason || (confidence ? '' : 'No confidence score');
 }
-async function loadActionConfidence(actions) {
-  const missing = new Map(actions.filter(a => a && !actionConfidence.has(String(a.id))).map(a => [String(a.id), a]));
-  if (!missing.size) return;
-  const version = authVersion;
-  const {data, error} = await sb.from('events')
-    .select('action_id:data->>action_id,model_action:data->>model_action,confidence:data->answer->confidence,confidence_reason:data->answer->>confidence_reason')
-    .eq('type', 'action.created').in('person_id', [...new Set([...missing.values()].map(a => a.person_id))])
-    .in('data->>action_id', [...missing.keys()]);
-  if (error) throw dbError(error);
-  if (!sessionUser || version !== authVersion) return;
-  for (const id of missing.keys()) actionConfidence.set(id, null);
-  for (const row of data) {
-    const action = missing.get(row.action_id);
-    if (action?.type === row.model_action) actionConfidence.set(row.action_id, confidenceOf(row));
-  }
-}
 function confidenceCell(action) {
-  if (!action) return '<td class="mono nowrap">—</td>';
-  const id = String(action.id), confidence = actionConfidence.get(id);
-  const pending = !actionConfidence.has(id);
-  return `<td class="mono nowrap" data-confidence-action="${esc(id)}" title="${esc(pending ? 'Reading confidence' : confidenceLabel(confidence))}">${pending ? '…' : confidenceText(confidence)}</td>`;
+  const confidence = confidenceOf(action);
+  return `<td class="mono nowrap" title="${esc(confidenceLabel(confidence))}">${confidenceText(confidence)}</td>`;
 }
-async function fillConfidenceCells(actions, table) {
-  const version = authVersion;
-  const ids = new Set(actions.filter(Boolean).map(a => String(a.id)));
-  let failed = false;
-  try { await loadActionConfidence(actions); } catch { failed = true; }
-  if (!sessionUser || version !== authVersion) return;
-  for (const cell of $(table).querySelectorAll('[data-confidence-action]')) {
-    const id = cell.dataset.confidenceAction;
-    if (!ids.has(id)) continue;
-    const confidence = actionConfidence.get(id);
-    cell.textContent = confidenceText(confidence);
-    cell.title = failed && !actionConfidence.has(id) ? 'Could not read confidence' : confidenceLabel(confidence);
-  }
+function confidenceRangeText(range) {
+  return range ? `${range.min ?? 0}–${range.max ?? 100}` : 'All';
 }
 
 /* ---------- source analytics ----------
@@ -1311,7 +1284,8 @@ const ACTIVITY = {
   ]},
   events: {title: 'Events', columns: [
     ['id', 'Event ID', 'id'], ['name', 'Lead', 'text'], ['person_id', 'Lead ID', 'id'], ['type', 'Type', 'options'],
-    ['status', 'Scope', 'options'], ['occurred_at', 'Occurred (UTC)', 'date'], ['actor', 'Actor', 'text'], ['details', 'Event data', 'text']
+    ['status', 'Scope', 'options'], ['confidence', 'Confidence', 'score'], ['occurred_at', 'Occurred (UTC)', 'date'],
+    ['actor', 'Actor', 'text'], ['details', 'Event data', 'text']
   ]}
 };
 const activityViews = new Map();
@@ -1367,6 +1341,23 @@ function activityFilterForm(kind, value) {
   return `<form class="activity-filter-form">${fields}<div class="col-filter-actions"><button class="btn" type="submit">Apply</button>
     <button class="btn" type="button" data-clear-filter>Clear</button></div></form>`;
 }
+function bindColumnFilterForm(box, apply) {
+  const form = box.querySelector('form'), summary = box.querySelector('summary');
+  const finish = value => {
+    apply(value);
+    box.open = false;
+    summary.focus();
+  };
+  form.onsubmit = e => {
+    e.preventDefault();
+    const values = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]).filter(([, value]) => value !== ''));
+    finish(Object.keys(values).length ? ('value' in values ? values.value : values) : null);
+  };
+  form.querySelector('[data-clear-filter]').onclick = () => {
+    form.querySelectorAll('input').forEach(input => { input.value = ''; });
+    finish(null);
+  };
+}
 function updateActivityFilters(source) {
   const filters = activityView(source).filters;
   const titles = ACTIVITY[source].columns.filter(([key]) => Object.hasOwn(filters, key)).map(([, title]) => title);
@@ -1387,12 +1378,13 @@ function renderActivityHead() {
   for (const [key, , kind] of columns) {
     const box = $(`activity-filter-${key}`), summary = box.querySelector('summary');
     const options = kind === 'options' ? activityOptions(source, key, state) : [];
-    summary.textContent = activityFilterSummary(state.filters[key], options);
+    const filterLabel = value => kind === 'score' ? confidenceRangeText(value) : activityFilterSummary(value, options);
+    summary.textContent = filterLabel(state.filters[key]);
     box.ontoggle = () => { if (box.open) { closeColFilters(box); placeColFilter(box); } };
     const apply = value => {
       if (value == null) delete state.filters[key];
       else state.filters[key] = value;
-      summary.textContent = activityFilterSummary(value, options);
+      summary.textContent = filterLabel(value);
       updateActivityFilters(source);
       state.page = 0;
       void loadActivity();
@@ -1411,22 +1403,7 @@ function renderActivityHead() {
         inputs.forEach(cb => { cb.checked = button.dataset.all === '1'; });
         applyOptions();
       });
-    } else {
-      const form = box.querySelector('form');
-      form.onsubmit = e => {
-        e.preventDefault();
-        const ns = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]).filter(([, value]) => value !== ''));
-        apply(Object.keys(ns).length ? ('value' in ns ? ns.value : ns) : null);
-        box.open = false;
-        summary.focus();
-      };
-      form.querySelector('[data-clear-filter]').onclick = () => {
-        form.querySelectorAll('input').forEach(input => { input.value = ''; });
-        apply(null);
-        box.open = false;
-        summary.focus();
-      };
-    }
+    } else bindColumnFilterForm(box, apply);
   }
 }
 function activityDetails(record, isAction) {
@@ -1440,10 +1417,7 @@ function activityDetails(record, isAction) {
 function activityCell(row, key, isAction) {
   if (key === 'name') return `<td><button class="activity-lead" type="button" data-report-person="${esc(row.person_id)}">${esc(row.name || `Person ${row.person_id}`)}</button></td>`;
   if (key === 'details') return `<td class="activity-data">${activityDetails(row, isAction)}</td>`;
-  if (key === 'confidence') {
-    const confidence = confidenceOf(row);
-    return `<td class="mono nowrap" title="${esc(confidenceLabel(confidence))}">${confidenceText(confidence)}</td>`;
-  }
+  if (key === 'confidence') return confidenceCell(row);
   if (key === 'occurred_at' || key === 'due_at') return `<td class="mono nowrap">${esc(row[key] ? eventTime(row[key]) : '—')}</td>`;
   if (key === 'id') return `<td class="mono nowrap">#${esc(row.id)}</td>`;
   if (key === 'person_id') return `<td class="mono nowrap">${esc(row.person_id)}</td>`;
@@ -1694,7 +1668,7 @@ async function loadAll() {
     readAll('kanbox_accounts', 'id,person', ['id']),
     tagRead,
     // If crm.next_actions is not readable, the Health panel shows it and the rest of the CRM works.
-    checkedRead('Next actions', 'next_actions', ACTION_COLUMNS, ['id'], q => q.in('status', OPEN_ACTION)).catch(() => []),
+    checkedRead('Next actions', 'next_actions_with_confidence', `${ACTION_COLUMNS},confidence,confidence_reason`, ['id'], q => q.in('status', OPEN_ACTION)).catch(() => []),
     tagRead.then(definitions => {
       const tags = definitions.filter(t => t.scope === 'bain').map(t => t.tag);
       return tags.length ? readAll('people', 'id,owner', ['id'], q => q.overlaps('tags', tags)) : [];
@@ -1780,7 +1754,7 @@ function clearCRM() {
   leads = []; current = null;
   activeCard = null; contactRows = []; contactRequest++; allCountries = null; countryRequest = null;
   directoryAvailable = false;
-  countrySelection.clear(); owners.clear(); nextActions.clear(); actionConfidence.clear();
+  countrySelection.clear(); owners.clear(); nextActions.clear(); confidenceSelection = null;
   $('q').value = ''; $('country-filter').open = false;
   setListScope('bain', false);
   $('panel').classList.remove('open');
@@ -1973,9 +1947,14 @@ function filtered(ignoreStage) {
   const actionKeys = [...actionSelection].map(k => k.split(':'));
   const actionOk = l => !actionKeys.length || actionKeys.some(([fType, fStatus]) => fType === 'none' ? !l.nextAction
     : l.nextAction?.type === fType && (!fStatus || l.nextAction.status === fStatus));
+  const min = Number(confidenceSelection?.min ?? 0), max = Number(confidenceSelection?.max ?? 100);
+  const confidenceOk = l => {
+    const score = l.nextAction?.confidence;
+    return !confidenceSelection || (Number.isInteger(score) && score >= min && score <= max);
+  };
   return leads.filter(l =>
     (ignoreStage || !stageSelection.size || l.tags.some(t => stageSelection.has(t))) && statusOk(l) &&
-    actionOk(l) &&
+    actionOk(l) && confidenceOk(l) &&
     (!countrySelection.size || countrySelection.has(l.country)) &&
     (!q || l.hay.includes(q)) && (!a || l.owner === a) && (!lb || l.label.split(', ').includes(lb)) &&
     (!$('f-replied').checked || l.replied) && (!$('f-reply').checked || l.leadLast) && (!$('f-us').checked || l.usLast));
@@ -2161,7 +2140,7 @@ const COLUMNS = [
   {k: 'connected', title: 'Connected', on: true, td: l => `<td class="mono nowrap">${l.connected ? esc(day(l.connected)) : '<span class="dim">-</span>'}</td>`},
   {k: 'tags', title: 'Tags', on: true, td: l => `<td>${tagsCell(l)}</td>`},
   {k: 'nextAction', title: 'Next Action', on: true, td: l => `<td>${nextActionCell(l)}</td>`},
-  {k: 'confidence', title: 'Confidence', on: true, sortable: false, td: l => confidenceCell(l.nextAction)},
+  {k: 'confidence', title: 'Confidence', on: true, td: l => confidenceCell(l.nextAction)},
   {k: 'leadAt', title: 'Last from lead', on: true, td: l => `<td>${leadCell(l)}</td>`},
   {k: 'usAt', title: 'Last from us', on: true, td: l => `<td>${usCell(l)}</td>`}
 ];
@@ -2185,11 +2164,22 @@ function renderColumnPicker() {
 function renderHead() {
   const headFilter = {
     tags: colFilterHtml('f-stage', 'Show only the leads with one of these tags'),
-    nextAction: colFilterHtml('f-action', 'Show only the leads with one of these next actions')
+    nextAction: colFilterHtml('f-action', 'Show only the leads with one of these next actions'),
+    confidence: colFilterHtml('f-confidence', 'Filter Confidence', activityFilterForm('score', confidenceSelection))
   };
-  $('head').innerHTML = visibleCols().map(c => `<th${c.sortable === false ? ' class="confidence-header"' : ` data-k="${c.k}"`}>${esc(c.title)}${headFilter[c.k] || ''}</th>`).join('');
+  $('head').innerHTML = visibleCols().map(c => {
+    const title = c.k === 'confidence' ? `<button type="button" class="confidence-sort">${esc(c.title)}</button>` : esc(c.title);
+    const sorted = c.k === sortKey ? ` aria-sort="${sortDir === 1 ? 'ascending' : 'descending'}"` : '';
+    return `<th data-k="${c.k}"${sorted}>${title}${headFilter[c.k] || ''}</th>`;
+  }).join('');
   $('head').querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
-    const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : (['last', 'leadAt', 'usAt', 'tags'].includes(k) ? -1 : 1); sortKey = k; page = 0; renderRows();
+    const k = th.dataset.k;
+    sortDir = sortKey === k ? -sortDir : (['last', 'leadAt', 'usAt', 'tags', 'confidence'].includes(k) ? -1 : 1);
+    sortKey = k;
+    $('head').querySelector('th[aria-sort]')?.removeAttribute('aria-sort');
+    th.setAttribute('aria-sort', sortDir === 1 ? 'ascending' : 'descending');
+    page = 0;
+    renderRows();
   });
   for (const id of Object.keys(COL_FILTERS)) {
     const box = $(id);
@@ -2207,6 +2197,19 @@ function renderHead() {
       page = 0; render();
     });
     fillColFilter(id);
+  }
+  const scoreFilter = $('f-confidence');
+  if (scoreFilter) {
+    const summary = scoreFilter.querySelector('summary');
+    summary.textContent = confidenceRangeText(confidenceSelection);
+    scoreFilter.onclick = e => e.stopPropagation();
+    scoreFilter.ontoggle = () => { if (scoreFilter.open) { closeColFilters(scoreFilter); placeColFilter(scoreFilter); } };
+    bindColumnFilterForm(scoreFilter, value => {
+      confidenceSelection = value;
+      summary.textContent = confidenceRangeText(value);
+      page = 0;
+      render();
+    });
   }
 }
 /* ---------- column filters with checkboxes: Tags and Next Action ---------- */
@@ -2311,7 +2314,14 @@ function renderPager(total, index, unit, goToPage) {
 }
 function renderRows() {
   const key = {tags: 'stageWeight', nextAction: 'nextDue'}[sortKey] || sortKey;
-  const list = filtered(false).sort((x, y) => { const a = x[key] ?? '', b = y[key] ?? ''; return (a < b ? -1 : a > b ? 1 : 0) * sortDir; });
+  const list = filtered(false).sort((x, y) => {
+    if (key === 'confidence') {
+      const a = x.nextAction?.confidence, b = y.nextAction?.confidence;
+      return a == null || b == null ? Number(a == null) - Number(b == null) : (a - b) * sortDir;
+    }
+    const a = x[key] ?? '', b = y[key] ?? '';
+    return (a < b ? -1 : a > b ? 1 : 0) * sortDir;
+  });
   $('count').textContent = list.length + ' shown';
   const cols = visibleCols();
   const shownLeads = list.length ? pageOf(list) : [];
@@ -2324,7 +2334,6 @@ function renderRows() {
     if (clear) clear.onclick = clearFilters;
   }
   $('rows').querySelectorAll('tr[data-d]').forEach(r => r.onclick = () => openLead(r.dataset.d));
-  if (cols.some(c => c.k === 'confidence')) void fillConfidenceCells(shownLeads.map(l => l.nextAction), 'rows');
 }
 /* When no lead matches, the message names each filter that is on, so that you know which filter hides the leads (Vadym, 28 Nov 2026). */
 const CHECK_FILTERS = [['f-replied', 'Lead replied'], ['f-reply', 'Lead wrote last'], ['f-us', 'We wrote last']];
@@ -2337,6 +2346,7 @@ function activeFilters() {
     st.value ? `Status: ${st.options[st.selectedIndex].text}` : '',
     stageSelection.size ? `Tags: ${colFilterNames('f-stage')}` : '',
     actionSelection.size ? `Next action: ${colFilterNames('f-action')}` : '',
+    confidenceSelection ? `Confidence: ${confidenceRangeText(confidenceSelection)}` : '',
     ...[...countrySelection].map(countryLabel),
     ...CHECK_FILTERS.map(([id, t]) => $(id).checked ? t : '')
   ].filter(Boolean);
@@ -2351,7 +2361,8 @@ function clearFilters() {
   $('q').value = ''; $('f-account').value = ''; $('f-label').value = ''; $('f-status').value = '';
   CHECK_FILTERS.forEach(([id]) => $(id).checked = false);
   countrySelection.clear(); renderCountryOptions();
-  stageSelection.clear(); actionSelection.clear(); page = 0; render();
+  stageSelection.clear(); actionSelection.clear(); confidenceSelection = null;
+  page = 0; renderHead(); render();
 }
 function render() { renderFunnel(); fillColFilters(); renderRows(); }
 renderColumnPicker(); renderHead();
