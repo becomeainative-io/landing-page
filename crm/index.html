@@ -75,10 +75,12 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--pen);outline-off
 .activity-search :is(input,select){min-height:44px}
 .activity-search select{max-width:100%}
 .activity-table{min-width:780px}
-.activity-table th button{border:0;background:transparent;color:inherit;padding:0;text-align:left;font:inherit;white-space:nowrap}
-.activity-table th[aria-sort] button{color:var(--pen)}
+.activity-table th [data-activity-sort]{border:0;background:transparent;color:inherit;padding:0;text-align:left;font:inherit;white-space:nowrap}
+.activity-table th[aria-sort] [data-activity-sort]{color:var(--pen)}
 .activity-table .activity-lead{border:0;background:transparent;color:var(--pen);padding:0;text-align:left;text-decoration:underline}
-.activity-table td:last-child{width:34%;min-width:220px}
+.activity-table .activity-data{width:34%;min-width:220px}
+.activity-filter-form label{display:grid;grid-template-columns:1fr;gap:4px}
+.activity-filter-form input{width:100%;padding:5px;border:1px solid var(--rule-strong);font:inherit}
 .activity-detail{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .activity-detail summary{cursor:pointer;color:var(--pen)}
 .activity-detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;background:var(--desk);padding:8px;font:12px/1.45 "IBM Plex Mono",monospace}
@@ -292,6 +294,8 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
           </select>
         </form>
       </div>
+      <div class="cols" id="activity-cols"></div>
+      <button class="btn" type="button" id="activity-clear" hidden>Clear column filters</button>
       <p class="report-note" id="activity-status" role="status"></p>
       <div class="wrap" id="activity-table-wrap"><table class="report-table activity-table" aria-labelledby="activity-title">
         <thead id="activity-head"></thead><tbody id="activity-rows"></tbody>
@@ -1296,30 +1300,134 @@ async function loadReport() {
   }
 }
 const ACTIVITY_PAGE = 50;
+const ACTIVITY_COLUMNS_KEY = 'bain-crm2-activity-columns';
+const ACTIVITY_STATUS = [...OPEN_ACTION, 'done', 'canceled', 'failed'].map(s => [s, s]);
+const EVENT_SCOPES = [['bain', 'bain'], ['wwt', 'wwt'], ['gen', 'gen'], ['', 'No scope']];
 const ACTIVITY = {
-  actions: {title: 'Actions', id: 'Action ID', status: 'Status', time: 'Created (UTC)', details: 'Message and reason'},
-  events: {title: 'Events', id: 'Event ID', status: 'Scope', time: 'Occurred (UTC)', details: 'Event data'}
+  actions: {title: 'Actions', columns: [
+    ['id', 'Action ID', 'id'], ['name', 'Lead', 'text'], ['person_id', 'Lead ID', 'id'], ['type', 'Type', 'options'],
+    ['status', 'Status', 'options'], ['confidence', 'Confidence', 'score'], ['occurred_at', 'Created (UTC)', 'date'],
+    ['due_at', 'Due Date', 'date'], ['actor', 'Actor', 'text'], ['details', 'Message and reason', 'text']
+  ]},
+  events: {title: 'Events', columns: [
+    ['id', 'Event ID', 'id'], ['name', 'Lead', 'text'], ['person_id', 'Lead ID', 'id'], ['type', 'Type', 'options'],
+    ['status', 'Scope', 'options'], ['occurred_at', 'Occurred (UTC)', 'date'], ['actor', 'Actor', 'text'], ['details', 'Event data', 'text']
+  ]}
 };
 const activityViews = new Map();
+let activityColumns = {};
+try { activityColumns = JSON.parse(localStorage.getItem(ACTIVITY_COLUMNS_KEY)) || {}; } catch {}
 let activityRequest = 0, activityTimer;
 
 function activityView(source) {
-  if (!activityViews.has(source)) activityViews.set(source, {query: '', field: 'all', sort: 'id', ascending: false, page: 0});
+  if (!activityViews.has(source)) activityViews.set(source, {
+    query: '', field: 'all', sort: 'id', ascending: false, page: 0, filters: {}, rows: null, eventTypes: null
+  });
   return activityViews.get(source);
 }
+function visibleActivityColumns(source) {
+  return ACTIVITY[source].columns.filter(([key]) => activityColumns[source]?.[key] !== false);
+}
+function renderActivityColumns(source) {
+  const columns = ACTIVITY[source].columns, shown = visibleActivityColumns(source);
+  $('activity-cols').innerHTML = '<span class="lbl">Columns:</span>' + columns.map(([key, title]) => {
+    const checked = shown.some(([k]) => k === key);
+    return `<label class="chip"><input type="checkbox" data-activity-column="${key}"${checked ? ' checked' : ''}> ${esc(title)}</label>`;
+  }).join('');
+}
+$('activity-cols').onchange = e => {
+  const key = e.target.dataset.activityColumn, source = reportSource;
+  if (!key) return;
+  activityColumns[source] = Object.assign({}, activityColumns[source], {[key]: e.target.checked});
+  try { localStorage.setItem(ACTIVITY_COLUMNS_KEY, JSON.stringify(activityColumns)); } catch {}
+  renderActivityColumns(source);
+  renderActivityHead();
+  $('activity-cols').querySelector(`[data-activity-column="${key}"]`)?.focus();
+  const state = activityView(source);
+  if (state.rows) renderActivityRows(state.rows, state, source);
+};
+
+function activityOptions(source, key, state) {
+  if (key === 'status') return source === 'actions' ? ACTIVITY_STATUS : EVENT_SCOPES;
+  return source === 'actions' ? Object.entries(ACTION_NAMES) : state.eventTypes || [];
+}
+function activityFilterSummary(value, options) {
+  if (Array.isArray(value)) {
+    if (value.length > 1) return `${value.length} selected`;
+    return options.find(([key]) => key === value[0])?.[1] || 'All';
+  }
+  return value == null ? 'All' : (typeof value === 'object' ? 'Filtered' : value);
+}
+function activityFilterForm(kind, value) {
+  const field = (name, title, type, content, attrs = '') =>
+    `<label>${title}<input name="${name}" type="${type}" value="${esc(content)}" ${attrs}></label>`;
+  const fields = kind === 'date' ? field('from', 'From (UTC)', 'date', value?.from) + field('to', 'To (UTC)', 'date', value?.to)
+    : kind === 'score' ? field('min', 'Minimum', 'number', value?.min, 'min="0" max="100" step="1"') + field('max', 'Maximum', 'number', value?.max, 'min="0" max="100" step="1"')
+      : field('value', kind === 'id' ? 'ID' : 'Contains', 'text', value, kind === 'id' ? 'inputmode="numeric" pattern="[0-9]{1,19}" maxlength="19"' : 'maxlength="250"');
+  return `<form class="activity-filter-form">${fields}<div class="col-filter-actions"><button class="btn" type="submit">Apply</button>
+    <button class="btn" type="button" data-clear-filter>Clear</button></div></form>`;
+}
+function updateActivityFilters(source) {
+  const filters = activityView(source).filters;
+  const titles = ACTIVITY[source].columns.filter(([key]) => Object.hasOwn(filters, key)).map(([, title]) => title);
+  $('activity-clear').hidden = !titles.length;
+  $('activity-clear').textContent = `Clear column filters (${titles.length})`;
+  $('activity-clear').title = titles.join(', ');
+}
 function renderActivityHead() {
-  const config = ACTIVITY[reportSource], state = activityView(reportSource);
-  const columns = [['id', config.id], ['name', 'Lead'], ['person_id', 'Lead ID'], ['type', 'Type'],
-    ['status', config.status], ...(reportSource === 'actions' ? [[null, 'Confidence']] : []),
-    ['occurred_at', config.time], ['actor', 'Actor'], ['details', config.details]];
-  $('activity-head').innerHTML = '<tr>' + columns.map(([key, title]) => {
-    if (!key) return `<th scope="col" class="confidence-header">${esc(title)}</th>`;
+  const source = reportSource, state = activityView(source), columns = visibleActivityColumns(source);
+  $('activity-head').innerHTML = '<tr>' + columns.map(([key, title, kind]) => {
     const sorted = state.sort === key;
     const direction = state.ascending ? 'ascending' : 'descending';
     const arrow = state.ascending ? '↑' : '↓';
+    const form = kind === 'options' ? undefined : activityFilterForm(kind, state.filters[key]);
     return `<th scope="col"${sorted ? ` aria-sort="${direction}"` : ''}><button type="button" data-activity-sort="${key}">
-      ${title}${sorted ? ` <span aria-hidden="true">${arrow}</span>` : ''}</button></th>`;
+      ${esc(title)}${sorted ? ` <span aria-hidden="true">${arrow}</span>` : ''}</button>${colFilterHtml(`activity-filter-${key}`, `Filter ${title}`, form)}</th>`;
   }).join('') + '</tr>';
+  for (const [key, , kind] of columns) {
+    const box = $(`activity-filter-${key}`), summary = box.querySelector('summary');
+    const options = kind === 'options' ? activityOptions(source, key, state) : [];
+    summary.textContent = activityFilterSummary(state.filters[key], options);
+    box.ontoggle = () => { if (box.open) { closeColFilters(box); placeColFilter(box); } };
+    const apply = value => {
+      if (value == null) delete state.filters[key];
+      else state.filters[key] = value;
+      summary.textContent = activityFilterSummary(value, options);
+      updateActivityFilters(source);
+      state.page = 0;
+      void loadActivity();
+    };
+    if (kind === 'options') {
+      const selected = new Set(state.filters[key] || []), list = box.querySelector('.col-filter-options');
+      list.innerHTML = options.map(([value, name]) =>
+        `<label><input type="checkbox" value="${esc(value)}"${selected.has(value) ? ' checked' : ''}> ${esc(name)}</label>`).join('');
+      const inputs = [...list.querySelectorAll('input')];
+      const applyOptions = () => {
+        const values = inputs.filter(cb => cb.checked).map(cb => cb.value);
+        apply(values.length ? values : null);
+      };
+      list.onchange = applyOptions;
+      box.querySelectorAll('[data-all]').forEach(button => button.onclick = () => {
+        inputs.forEach(cb => { cb.checked = button.dataset.all === '1'; });
+        applyOptions();
+      });
+    } else {
+      const form = box.querySelector('form');
+      form.onsubmit = e => {
+        e.preventDefault();
+        const ns = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]).filter(([, value]) => value !== ''));
+        apply(Object.keys(ns).length ? ('value' in ns ? ns.value : ns) : null);
+        box.open = false;
+        summary.focus();
+      };
+      form.querySelector('[data-clear-filter]').onclick = () => {
+        form.querySelectorAll('input').forEach(input => { input.value = ''; });
+        apply(null);
+        box.open = false;
+        summary.focus();
+      };
+    }
+  }
 }
 function activityDetails(record, isAction) {
   const text = isAction ? record.message || record.reason : record.reason || record.data?.text || record.data?.message;
@@ -1329,19 +1437,27 @@ function activityDetails(record, isAction) {
   if (isAction && (!record.message || !record.reason) && preview.length < 150) return `<p class="activity-detail">${esc(preview)}</p>`;
   return `<details class="activity-detail"><summary>${esc(trunc(preview, 150))}</summary><pre>${esc(data)}</pre></details>`;
 }
-function renderActivityRows(rows, state, isAction) {
+function activityCell(row, key, isAction) {
+  if (key === 'name') return `<td><button class="activity-lead" type="button" data-report-person="${esc(row.person_id)}">${esc(row.name || `Person ${row.person_id}`)}</button></td>`;
+  if (key === 'details') return `<td class="activity-data">${activityDetails(row, isAction)}</td>`;
+  if (key === 'confidence') {
+    const confidence = confidenceOf(row);
+    return `<td class="mono nowrap" title="${esc(confidenceLabel(confidence))}">${confidenceText(confidence)}</td>`;
+  }
+  if (key === 'occurred_at' || key === 'due_at') return `<td class="mono nowrap">${esc(row[key] ? eventTime(row[key]) : '—')}</td>`;
+  if (key === 'id') return `<td class="mono nowrap">#${esc(row.id)}</td>`;
+  if (key === 'person_id') return `<td class="mono nowrap">${esc(row.person_id)}</td>`;
+  const value = key === 'type' && isAction ? ACTION_NAMES[row.type] || row.type : row[key];
+  return `<td>${esc(value || '—')}</td>`;
+}
+function renderActivityRows(rows, state, source) {
   const shown = rows.slice(0, ACTIVITY_PAGE), from = state.page * ACTIVITY_PAGE;
-  $('activity-rows').innerHTML = shown.map(row => `<tr>
-    <td class="mono nowrap">#${esc(row.id)}</td>
-    <td><button class="activity-lead" type="button" data-report-person="${esc(row.person_id)}">${esc(row.name || `Person ${row.person_id}`)}</button></td>
-    <td class="mono">${esc(row.person_id)}</td>
-    <td>${esc(isAction ? ACTION_NAMES[row.type] || row.type : row.type)}</td>
-    <td>${esc(row.status || '—')}</td>${isAction ? confidenceCell(row) : ''}<td class="mono">${esc(eventTime(row.occurred_at))}</td>
-    <td>${esc(row.actor || '—')}</td><td>${activityDetails(row, isAction)}</td>
-  </tr>`).join('');
-  $('activity-status').textContent = shown.length ? `Records ${number(from + 1)}–${number(from + shown.length)}` : 'No records match this search.';
-  if (isAction) void fillConfidenceCells(shown, 'activity-rows');
-  $('activity-table-wrap').hidden = !shown.length;
+  const columns = visibleActivityColumns(source);
+  $('activity-table-wrap').hidden = !columns.length;
+  $('activity-pager').hidden = !columns.length;
+  $('activity-rows').innerHTML = columns.length ? shown.map(row => `<tr>${columns.map(([key]) => activityCell(row, key, source === 'actions')).join('')}</tr>`).join('') : '';
+  $('activity-status').textContent = !columns.length ? 'Select a column to show records.' :
+    (shown.length ? `Records ${number(from + 1)}–${number(from + shown.length)}` : 'No records match these filters.');
   $('activity-pager').innerHTML = state.page || rows.length > ACTIVITY_PAGE ? `
     <button class="btn" type="button" data-activity-page="-1"${state.page ? '' : ' disabled'}>Previous</button>
     <span class="mono">Page ${number(state.page + 1)}</span>
@@ -1352,20 +1468,22 @@ async function loadActivity(focusPage) {
   const source = reportSource;
   if (!crmReady || !Object.hasOwn(ACTIVITY, source)) return;
   const version = authVersion, request = ++activityRequest, state = activityView(source);
+  state.rows = null;
   $('activity-status').textContent = 'Reading records…';
   $('activity').setAttribute('aria-busy', 'true');
-  $('activity-table-wrap').hidden = false;
+  $('activity-table-wrap').hidden = !visibleActivityColumns(source).length;
   $('activity-rows').replaceChildren();
   $('activity-pager').replaceChildren();
   try {
-    const {data, error} = await sb.rpc('read_activity', {
+    const {data, error} = await sb.rpc('read_activity_table', {
       p_kind: source, p_search: state.query, p_field: state.field, p_sort: state.sort,
-      p_ascending: state.ascending, p_offset: state.page * ACTIVITY_PAGE, p_limit: ACTIVITY_PAGE + 1
+      p_ascending: state.ascending, p_offset: state.page * ACTIVITY_PAGE, p_limit: ACTIVITY_PAGE + 1, p_filters: state.filters
     });
     if (version !== authVersion || request !== activityRequest || source !== reportSource) return;
     if (error) throw dbError(error);
     if (!data.length && state.page) { state.page--; return loadActivity(focusPage); }
-    renderActivityRows(data, state, source === 'actions');
+    state.rows = data;
+    renderActivityRows(data, state, source);
     if (focusPage) ($('activity-pager').querySelector(`[data-activity-page="${focusPage}"]:enabled`) ||
       $('activity-pager').querySelector('button:enabled') || $('activity-query')).focus();
   } catch (error) {
@@ -1393,11 +1511,20 @@ function changeActivitySearch(delay = 0) {
 $('activity-query').oninput = () => changeActivitySearch(250);
 $('activity-field').onchange = () => changeActivitySearch();
 $('activity-search-form').onsubmit = e => { e.preventDefault(); changeActivitySearch(); };
+$('activity-clear').onclick = () => {
+  const state = activityView(reportSource);
+  state.filters = {};
+  state.page = 0;
+  renderActivityHead();
+  updateActivityFilters(reportSource);
+  $('activity-query').focus();
+  void loadActivity();
+};
 $('activity-head').onclick = e => {
   const key = e.target.closest('button')?.dataset.activitySort;
   if (!key) return;
   const state = activityView(reportSource);
-  state.ascending = key === state.sort ? !state.ascending : !['id', 'occurred_at'].includes(key);
+  state.ascending = key === state.sort ? !state.ascending : !['id', 'occurred_at', 'due_at', 'confidence'].includes(key);
   state.sort = key;
   state.page = 0;
   renderActivityHead();
@@ -1426,7 +1553,20 @@ function selectView(source) {
     $('activity-title').textContent = ACTIVITY[source].title;
     $('activity-query').value = state.query;
     $('activity-field').value = state.field;
+    renderActivityColumns(source);
     renderActivityHead();
+    updateActivityFilters(source);
+    if (source === 'events' && state.eventTypes == null) {
+      void readAll('event_types', 'type', ['type']).then(types => {
+        state.eventTypes = types.map(({type}) => [type, type]);
+        if (reportSource === source && activityViews.get(source) === state) renderActivityHead();
+      }).catch(() => {
+        if (reportSource === source && activityViews.get(source) === state) {
+          const options = $('activity-filter-type')?.querySelector('.col-filter-options');
+          if (options) options.textContent = 'Could not read event types.';
+        }
+      });
+    }
     void loadActivity();
     return;
   }
@@ -1635,7 +1775,7 @@ function clearCRM() {
   clearTimeout(activityTimer); activityRequest++; activityViews.clear();
   $('activity').hidden = true; $('activity').removeAttribute('aria-busy');
   $('activity-query').value = ''; $('activity-field').value = 'all';
-  for (const id of ['activity-head', 'activity-rows', 'activity-status', 'activity-pager']) $(id).replaceChildren();
+  for (const id of ['activity-cols', 'activity-head', 'activity-rows', 'activity-status', 'activity-pager']) $(id).replaceChildren();
   $('source-nav').hidden = true; $('report-content').hidden = true; $('report-status').innerHTML = '';
   leads = []; current = null;
   activeCard = null; contactRows = []; contactRequest++; allCountries = null; countryRequest = null;
@@ -2075,11 +2215,10 @@ const COL_FILTERS = {
   'f-stage': {selection: stageSelection, options: () => FUNNEL, name: 'Tags'},
   'f-action': {selection: actionSelection, options: () => ACTION_FILTERS, name: 'Next action'}
 };
-function colFilterHtml(id, title) {
+function colFilterHtml(id, title, content) {
   return ` <details class="col-filter" id="${id}"><summary title="${esc(title)}">All</summary>
     <div class="col-filter-panel" role="group" aria-label="${esc(title)}">
-      <div class="col-filter-actions"><button type="button" class="btn" data-all="1">Select all</button><button type="button" class="btn" data-all="0">Unselect all</button></div>
-      <div class="col-filter-options"></div>
+      ${content ?? '<div class="col-filter-actions"><button type="button" class="btn" data-all="1">Select all</button><button type="button" class="btn" data-all="0">Unselect all</button></div><div class="col-filter-options"></div>'}
     </div></details>`;
 }
 // Makes the checkboxes again only when the options change. Otherwise it only sets the checks, so that the focus stays.
@@ -2111,7 +2250,8 @@ function placeColFilter(box) {
   const r = box.querySelector('summary').getBoundingClientRect(), panel = box.querySelector('.col-filter-panel');
   const width = Math.min(280, innerWidth - 32);
   panel.style.left = `${Math.max(16, Math.min(r.left, innerWidth - 16 - width))}px`;
-  panel.style.top = `${r.bottom + 4}px`;
+  const height = panel.getBoundingClientRect().height;
+  panel.style.top = `${Math.max(8, Math.min(r.bottom + 4, innerHeight - height - 8))}px`;
 }
 function closeColFilters(keep) {
   document.querySelectorAll('.col-filter[open]').forEach(d => { if (d !== keep) d.open = false; });
