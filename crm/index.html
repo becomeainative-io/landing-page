@@ -536,6 +536,30 @@ function confidenceCell(action) {
 function confidenceRangeText(range) {
   return range ? `${range.min ?? 0}–${range.max ?? 100}` : 'All';
 }
+/* The judge of a send_message action (Vadym, 6 Dec 2026). It gives a score from 0 to 1 for each question (the probability of pass).
+   judge_score is the lowest score, as a number from 0 to 100. The judge never changes the status of the action. */
+function judgeFromAnswer(answer) {
+  const min = answer?.judge?.min_score;
+  return {
+    judge_score: typeof min === 'number' && min >= 0 && min <= 1 ? Math.round(min * 100) : null,
+    judge: answer?.judge || null, judge_error: answer?.judge_error || null
+  };
+}
+function judgeScoreOf(row) {
+  const score = row?.judge_score;
+  return Number.isInteger(score) && score >= 0 && score <= 100 ? score : null;
+}
+function judgeScoresText(row, separator) {
+  const scores = row?.judge?.scores;
+  if (!scores || typeof scores !== 'object') return '';
+  return Object.entries(scores).map(([name, v]) => `${name}: ${typeof v === 'number' ? Math.round(v * 100) : '—'}`).join(separator);
+}
+function judgeCell(row) {
+  const score = judgeScoreOf(row);
+  const label = judgeScoresText(row, '\n') || row?.judge_error || 'No judge score';
+  const text = score != null ? `${score}/100` : row?.judge_error ? 'Failed' : '—';
+  return `<td class="mono nowrap" title="${esc(label)}">${text}</td>`;
+}
 
 /* ---------- source analytics ----------
    One page for each source: LinkedIn, Stripe, Tally, Website (Vadym, 5 Dec 2026).
@@ -1279,12 +1303,12 @@ const EVENT_SCOPES = [['bain', 'bain'], ['wwt', 'wwt'], ['gen', 'gen'], ['', 'No
 const ACTIVITY = {
   actions: {title: 'Actions', columns: [
     ['id', 'Action ID', 'id'], ['name', 'Lead', 'text'], ['person_id', 'Lead ID', 'id'], ['type', 'Type', 'options'],
-    ['status', 'Status', 'options'], ['confidence', 'Confidence', 'score'], ['occurred_at', 'Created (UTC)', 'date'],
+    ['status', 'Status', 'options'], ['confidence', 'Confidence', 'score'], ['judge_score', 'Judge', 'score'], ['occurred_at', 'Created (UTC)', 'date'],
     ['due_at', 'Due Date', 'date'], ['actor', 'Actor', 'text'], ['details', 'Message and reason', 'text']
   ]},
   events: {title: 'Events', columns: [
     ['id', 'Event ID', 'id'], ['name', 'Lead', 'text'], ['person_id', 'Lead ID', 'id'], ['type', 'Type', 'options'],
-    ['status', 'Scope', 'options'], ['confidence', 'Confidence', 'score'], ['occurred_at', 'Occurred (UTC)', 'date'],
+    ['status', 'Scope', 'options'], ['confidence', 'Confidence', 'score'], ['judge_score', 'Judge', 'score'], ['occurred_at', 'Occurred (UTC)', 'date'],
     ['actor', 'Actor', 'text'], ['details', 'Event data', 'text']
   ]}
 };
@@ -1418,6 +1442,7 @@ function activityCell(row, key, isAction) {
   if (key === 'name') return `<td><button class="activity-lead" type="button" data-report-person="${esc(row.person_id)}">${esc(row.name || `Person ${row.person_id}`)}</button></td>`;
   if (key === 'details') return `<td class="activity-data">${activityDetails(row, isAction)}</td>`;
   if (key === 'confidence') return confidenceCell(row);
+  if (key === 'judge_score') return judgeCell(row);
   if (key === 'occurred_at' || key === 'due_at') return `<td class="mono nowrap">${esc(row[key] ? eventTime(row[key]) : '—')}</td>`;
   if (key === 'id') return `<td class="mono nowrap">#${esc(row.id)}</td>`;
   if (key === 'person_id') return `<td class="mono nowrap">${esc(row.person_id)}</td>`;
@@ -1498,7 +1523,7 @@ $('activity-head').onclick = e => {
   const key = e.target.closest('button')?.dataset.activitySort;
   if (!key) return;
   const state = activityView(reportSource);
-  state.ascending = key === state.sort ? !state.ascending : !['id', 'occurred_at', 'due_at', 'confidence'].includes(key);
+  state.ascending = key === state.sort ? !state.ascending : !['id', 'occurred_at', 'due_at', 'confidence', 'judge_score'].includes(key);
   state.sort = key;
   state.page = 0;
   renderActivityHead();
@@ -1668,7 +1693,7 @@ async function loadAll() {
     readAll('kanbox_accounts', 'id,person', ['id']),
     tagRead,
     // If crm.next_actions is not readable, the Health panel shows it and the rest of the CRM works.
-    checkedRead('Next actions', 'next_actions_with_confidence', `${ACTION_COLUMNS},confidence,confidence_reason`, ['id'], q => q.in('status', OPEN_ACTION)).catch(() => []),
+    checkedRead('Next actions', 'next_actions_with_confidence', `${ACTION_COLUMNS},confidence,confidence_reason,judge_score,judge,judge_error`, ['id'], q => q.in('status', OPEN_ACTION)).catch(() => []),
     tagRead.then(definitions => {
       const tags = definitions.filter(t => t.scope === 'bain').map(t => t.tag);
       return tags.length ? readAll('people', 'id,owner', ['id'], q => q.overlaps('tags', tags)) : [];
@@ -2141,6 +2166,7 @@ const COLUMNS = [
   {k: 'tags', title: 'Tags', on: true, td: l => `<td>${tagsCell(l)}</td>`},
   {k: 'nextAction', title: 'Next Action', on: true, td: l => `<td>${nextActionCell(l)}</td>`},
   {k: 'confidence', title: 'Confidence', on: true, td: l => confidenceCell(l.nextAction)},
+  {k: 'judge', title: 'Judge', on: true, td: l => judgeCell(l.nextAction)},
   {k: 'leadAt', title: 'Last from lead', on: true, td: l => `<td>${leadCell(l)}</td>`},
   {k: 'usAt', title: 'Last from us', on: true, td: l => `<td>${usCell(l)}</td>`}
 ];
@@ -2174,7 +2200,7 @@ function renderHead() {
   }).join('');
   $('head').querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
     const k = th.dataset.k;
-    sortDir = sortKey === k ? -sortDir : (['last', 'leadAt', 'usAt', 'tags', 'confidence'].includes(k) ? -1 : 1);
+    sortDir = sortKey === k ? -sortDir : (['last', 'leadAt', 'usAt', 'tags', 'confidence', 'judge'].includes(k) ? -1 : 1);
     sortKey = k;
     $('head').querySelector('th[aria-sort]')?.removeAttribute('aria-sort');
     th.setAttribute('aria-sort', sortDir === 1 ? 'ascending' : 'descending');
@@ -2315,8 +2341,9 @@ function renderPager(total, index, unit, goToPage) {
 function renderRows() {
   const key = {tags: 'stageWeight', nextAction: 'nextDue'}[sortKey] || sortKey;
   const list = filtered(false).sort((x, y) => {
-    if (key === 'confidence') {
-      const a = x.nextAction?.confidence, b = y.nextAction?.confidence;
+    if (key === 'confidence' || key === 'judge') {
+      const field = key === 'judge' ? 'judge_score' : 'confidence';
+      const a = x.nextAction?.[field], b = y.nextAction?.[field];
       return a == null || b == null ? Number(a == null) - Number(b == null) : (a - b) * sortDir;
     }
     const a = x[key] ?? '', b = y[key] ?? '';
@@ -2581,10 +2608,14 @@ function actionsSection(l) {
     const id = String(a.id), history = changes.get(id) || [];
     const model = creation.get(id), answer = model?.answer;
     const confidence = model?.model_action === a.type ? confidenceOf(answer) : null;
+    const judge = model?.model_action === a.type ? judgeFromAnswer(answer) : null;
     return `<article class="person-event"><div class="person-tag-head"><span class="tag pen">${esc(ACTION_NAMES[a.type] || a.type)}</span>
       <span class="tag${OPEN_ACTION.includes(a.status) ? ' mark' : ''}">${esc(a.status)}</span><span class="mono">#${esc(a.id)}</span></div>
       ${dl([['Lead ID', esc(a.person_id)], ['Confidence', confidenceText(confidence)],
-        ['Confidence reason', esc(confidence?.reason || '—')], ['Due (UTC)', esc(a.due_at ? eventTime(a.due_at) : '—')],
+        ['Confidence reason', esc(confidence?.reason || '—')],
+        ['Judge (lowest score)', judge?.judge_score != null ? `${judge.judge_score}/100` : judge?.judge_error ? 'Failed' : ''],
+        ['Judge scores (0-100)', esc(judgeScoresText(judge, ', '))], ['Judge error', esc(judge?.judge_error || '')],
+        ['Due (UTC)', esc(a.due_at ? eventTime(a.due_at) : '—')],
         ['Created (UTC)', esc(eventTime(a.created_at))], ['Created by', esc(a.created_by)], ['Reason', esc(a.reason || '—')],
         ['Model action', esc(model?.model_action)], ['Reply type', esc(answer?.reply_type)], ['Group', esc(answer?.group)],
         ['Lead type', esc(answer?.lead_type)], ['Hot lead', typeof answer?.hot_lead === 'boolean' ? (answer.hot_lead ? 'Yes' : 'No') : ''],
