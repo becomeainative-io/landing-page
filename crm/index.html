@@ -155,6 +155,7 @@ table{border-collapse:collapse;width:100%;min-width:1000px}
 .full{font-size:13px;white-space:pre-wrap;min-width:260px;max-width:420px;margin-top:4px}
 th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
 th{font:12px "IBM Plex Mono",monospace;color:var(--muted);font-weight:400;background:var(--desk);cursor:pointer;white-space:nowrap;position:sticky;top:0}
+.confidence-header{cursor:default}
 /* Column filters with checkboxes (Tags, Next Action). The panel is fixed, so that the scroll box of the table does not cut it. */
 .col-filter{display:inline-block;margin-left:6px;vertical-align:middle}
 .col-filter summary{list-style:none;display:block;min-width:62px;max-width:140px;padding:2px 20px 2px 6px;border:1px solid var(--rule-strong);background:var(--paper);color:var(--ink);font:12px "IBM Plex Mono",monospace;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative}
@@ -403,6 +404,7 @@ const ACTION_FILTERS = [['send_message:proposed', 'Send message, proposed'], ['s
 const ACTION_NAMES = {send_message: 'Send message', wait: 'Wait', human_review: 'Human review'};
 const ACTION_COLUMNS = 'id,person_id,type,status,due_at,text,reason,created_by,created_at';
 let nextActions = new Map();
+const actionConfidence = new Map();
 // The selected options of the Tags and Next Action column filters. An empty selection shows all leads.
 // A lead shows when it agrees with one or more of the selected options.
 const stageSelection = new Set();   // BAIN tags
@@ -508,6 +510,54 @@ async function readAll(view, select, order, filter) {
 function dbError(e) {
   if (e.code === 'PGRST106') return new Error('The schema crm is not in the REST API. In Supabase, open Project Settings, Data API, and add crm to "Exposed schemas".');
   return Object.assign(new Error(e.message || String(e)), {code: e.code});
+}
+
+function confidenceOf(answer) {
+  const score = answer?.confidence;
+  return Number.isInteger(score) && score >= 0 && score <= 100
+    ? {score, reason: answer.confidence_reason || ''} : null;
+}
+function confidenceText(confidence) {
+  return confidence ? `${confidence.score}/100` : '—';
+}
+function confidenceLabel(confidence) {
+  return confidence?.reason || (confidence ? '' : 'No confidence score');
+}
+async function loadActionConfidence(actions) {
+  const missing = new Map(actions.filter(a => a && !actionConfidence.has(String(a.id))).map(a => [String(a.id), a]));
+  if (!missing.size) return;
+  const version = authVersion;
+  const {data, error} = await sb.from('events')
+    .select('action_id:data->>action_id,model_action:data->>model_action,confidence:data->answer->confidence,confidence_reason:data->answer->>confidence_reason')
+    .eq('type', 'action.created').in('person_id', [...new Set([...missing.values()].map(a => a.person_id))])
+    .in('data->>action_id', [...missing.keys()]);
+  if (error) throw dbError(error);
+  if (!sessionUser || version !== authVersion) return;
+  for (const id of missing.keys()) actionConfidence.set(id, null);
+  for (const row of data) {
+    const action = missing.get(row.action_id);
+    if (action?.type === row.model_action) actionConfidence.set(row.action_id, confidenceOf(row));
+  }
+}
+function confidenceCell(action) {
+  if (!action) return '<td class="mono nowrap">—</td>';
+  const id = String(action.id), confidence = actionConfidence.get(id);
+  const pending = !actionConfidence.has(id);
+  return `<td class="mono nowrap" data-confidence-action="${esc(id)}" title="${esc(pending ? 'Reading confidence' : confidenceLabel(confidence))}">${pending ? '…' : confidenceText(confidence)}</td>`;
+}
+async function fillConfidenceCells(actions, table) {
+  const version = authVersion;
+  const ids = new Set(actions.filter(Boolean).map(a => String(a.id)));
+  let failed = false;
+  try { await loadActionConfidence(actions); } catch { failed = true; }
+  if (!sessionUser || version !== authVersion) return;
+  for (const cell of $(table).querySelectorAll('[data-confidence-action]')) {
+    const id = cell.dataset.confidenceAction;
+    if (!ids.has(id)) continue;
+    const confidence = actionConfidence.get(id);
+    cell.textContent = confidenceText(confidence);
+    cell.title = failed && !actionConfidence.has(id) ? 'Could not read confidence' : confidenceLabel(confidence);
+  }
 }
 
 /* ---------- source analytics ----------
@@ -1260,8 +1310,10 @@ function activityView(source) {
 function renderActivityHead() {
   const config = ACTIVITY[reportSource], state = activityView(reportSource);
   const columns = [['id', config.id], ['name', 'Lead'], ['person_id', 'Lead ID'], ['type', 'Type'],
-    ['status', config.status], ['occurred_at', config.time], ['actor', 'Actor'], ['details', config.details]];
+    ['status', config.status], ...(reportSource === 'actions' ? [[null, 'Confidence']] : []),
+    ['occurred_at', config.time], ['actor', 'Actor'], ['details', config.details]];
   $('activity-head').innerHTML = '<tr>' + columns.map(([key, title]) => {
+    if (!key) return `<th scope="col" class="confidence-header">${esc(title)}</th>`;
     const sorted = state.sort === key;
     const direction = state.ascending ? 'ascending' : 'descending';
     const arrow = state.ascending ? '↑' : '↓';
@@ -1284,10 +1336,11 @@ function renderActivityRows(rows, state, isAction) {
     <td><button class="activity-lead" type="button" data-report-person="${esc(row.person_id)}">${esc(row.name || `Person ${row.person_id}`)}</button></td>
     <td class="mono">${esc(row.person_id)}</td>
     <td>${esc(isAction ? ACTION_NAMES[row.type] || row.type : row.type)}</td>
-    <td>${esc(row.status || '—')}</td><td class="mono">${esc(eventTime(row.occurred_at))}</td>
+    <td>${esc(row.status || '—')}</td>${isAction ? confidenceCell(row) : ''}<td class="mono">${esc(eventTime(row.occurred_at))}</td>
     <td>${esc(row.actor || '—')}</td><td>${activityDetails(row, isAction)}</td>
   </tr>`).join('');
   $('activity-status').textContent = shown.length ? `Records ${number(from + 1)}–${number(from + shown.length)}` : 'No records match this search.';
+  if (isAction) void fillConfidenceCells(shown, 'activity-rows');
   $('activity-table-wrap').hidden = !shown.length;
   $('activity-pager').innerHTML = state.page || rows.length > ACTIVITY_PAGE ? `
     <button class="btn" type="button" data-activity-page="-1"${state.page ? '' : ' disabled'}>Previous</button>
@@ -1587,7 +1640,7 @@ function clearCRM() {
   leads = []; current = null;
   activeCard = null; contactRows = []; contactRequest++; allCountries = null; countryRequest = null;
   directoryAvailable = false;
-  countrySelection.clear(); owners.clear(); nextActions.clear();
+  countrySelection.clear(); owners.clear(); nextActions.clear(); actionConfidence.clear();
   $('q').value = ''; $('country-filter').open = false;
   setListScope('bain', false);
   $('panel').classList.remove('open');
@@ -1968,6 +2021,7 @@ const COLUMNS = [
   {k: 'connected', title: 'Connected', on: true, td: l => `<td class="mono nowrap">${l.connected ? esc(day(l.connected)) : '<span class="dim">-</span>'}</td>`},
   {k: 'tags', title: 'Tags', on: true, td: l => `<td>${tagsCell(l)}</td>`},
   {k: 'nextAction', title: 'Next Action', on: true, td: l => `<td>${nextActionCell(l)}</td>`},
+  {k: 'confidence', title: 'Confidence', on: true, sortable: false, td: l => confidenceCell(l.nextAction)},
   {k: 'leadAt', title: 'Last from lead', on: true, td: l => `<td>${leadCell(l)}</td>`},
   {k: 'usAt', title: 'Last from us', on: true, td: l => `<td>${usCell(l)}</td>`}
 ];
@@ -1993,7 +2047,7 @@ function renderHead() {
     tags: colFilterHtml('f-stage', 'Show only the leads with one of these tags'),
     nextAction: colFilterHtml('f-action', 'Show only the leads with one of these next actions')
   };
-  $('head').innerHTML = visibleCols().map(c => `<th data-k="${c.k}">${esc(c.title)}${headFilter[c.k] || ''}</th>`).join('');
+  $('head').innerHTML = visibleCols().map(c => `<th${c.sortable === false ? ' class="confidence-header"' : ` data-k="${c.k}"`}>${esc(c.title)}${headFilter[c.k] || ''}</th>`).join('');
   $('head').querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
     const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : (['last', 'leadAt', 'usAt', 'tags'].includes(k) ? -1 : 1); sortKey = k; page = 0; renderRows();
   });
@@ -2120,7 +2174,8 @@ function renderRows() {
   const list = filtered(false).sort((x, y) => { const a = x[key] ?? '', b = y[key] ?? ''; return (a < b ? -1 : a > b ? 1 : 0) * sortDir; });
   $('count').textContent = list.length + ' shown';
   const cols = visibleCols();
-  $('rows').innerHTML = list.length ? pageOf(list).map(l => `
+  const shownLeads = list.length ? pageOf(list) : [];
+  $('rows').innerHTML = list.length ? shownLeads.map(l => `
     <tr data-d="${esc(l.id)}" class="${current === l.id ? 'sel' : ''}">${cols.map(c => c.td(l)).join('')}</tr>`).join('')
     : `<tr><td colspan="${cols.length || 1}" class="empty">${emptyMessage()}</td></tr>`;
   if (!list.length) {
@@ -2129,6 +2184,7 @@ function renderRows() {
     if (clear) clear.onclick = clearFilters;
   }
   $('rows').querySelectorAll('tr[data-d]').forEach(r => r.onclick = () => openLead(r.dataset.d));
+  if (cols.some(c => c.k === 'confidence')) void fillConfidenceCells(shownLeads.map(l => l.nextAction), 'rows');
 }
 /* When no lead matches, the message names each filter that is on, so that you know which filter hides the leads (Vadym, 28 Nov 2026). */
 const CHECK_FILTERS = [['f-replied', 'Lead replied'], ['f-reply', 'Lead wrote last'], ['f-us', 'We wrote last']];
@@ -2355,22 +2411,35 @@ function eventsSection(l) {
       <details><summary>Event data</summary><pre>${esc(JSON.stringify(e.data || {}, null, 2))}</pre></details></article>`
   ).join('')}</div>`;
 }
-// The Actions tab: all rows of crm.next_actions for this person, newest first.
-// The status changes come from the events action.status_changed of the person.
+// Match each action to its creation event and status history by action ID.
 function actionsSection(l) {
   if (l.actionsError) return `<div class="sec" role="alert">Next actions not read: ${esc(l.actionsError)}</div>`;
   const actions = l.personActions || [];
   if (!actions.length) return '<div class="sec"><div class="h">ACTIONS (0)</div><p class="dim">No next actions for this person.</p></div>';
-  const changes = id => (l.personEvents || [])
-    .filter(e => e.type === 'action.status_changed' && String(e.data?.action_id) === String(id)).reverse();
+  const creation = new Map(), changes = new Map();
+  for (const e of [...(l.personEvents || [])].reverse()) {
+    if (e.data?.action_id == null) continue;
+    const id = String(e.data.action_id);
+    if (e.type === 'action.created') creation.set(id, e.data);
+    if (e.type === 'action.status_changed') {
+      if (!changes.has(id)) changes.set(id, []);
+      changes.get(id).push(e);
+    }
+  }
   return `<div class="sec"><div class="h">ACTIONS (${actions.length}), newest first</div>${actions.map(a => {
-    const history = changes(a.id);
+    const id = String(a.id), history = changes.get(id) || [];
+    const model = creation.get(id), answer = model?.answer;
+    const confidence = model?.model_action === a.type ? confidenceOf(answer) : null;
     return `<article class="person-event"><div class="person-tag-head"><span class="tag pen">${esc(ACTION_NAMES[a.type] || a.type)}</span>
       <span class="tag${OPEN_ACTION.includes(a.status) ? ' mark' : ''}">${esc(a.status)}</span><span class="mono">#${esc(a.id)}</span></div>
-      ${a.reason ? `<div class="reason">Reason: ${esc(a.reason)}</div>` : ''}
-      ${dl([[a.type === 'wait' ? 'Wait until' : 'Due from', esc(eventTime(a.due_at))], ['Created', esc(eventTime(a.created_at))],
-        ['Created by', esc(a.created_by)]])}
-      ${a.text ? `<div class="msg me"><div class="at">Message</div>${esc(a.text)}</div>` : ''}${approvalButtons(a)}
+      ${dl([['Lead ID', esc(a.person_id)], ['Confidence', confidenceText(confidence)],
+        ['Confidence reason', esc(confidence?.reason || '—')], ['Due (UTC)', esc(a.due_at ? eventTime(a.due_at) : '—')],
+        ['Created (UTC)', esc(eventTime(a.created_at))], ['Created by', esc(a.created_by)], ['Reason', esc(a.reason || '—')],
+        ['Model action', esc(model?.model_action)], ['Reply type', esc(answer?.reply_type)], ['Group', esc(answer?.group)],
+        ['Lead type', esc(answer?.lead_type)], ['Hot lead', typeof answer?.hot_lead === 'boolean' ? (answer.hot_lead ? 'Yes' : 'No') : ''],
+        ['Name in message', esc(answer?.name)], ['Follow-up date', esc(answer?.follow_up_date)]])}
+      ${a.text ? `<div class="msg me"><div class="at">Message</div>${esc(a.text)}</div>` : dl([['Message', '—']])}${approvalButtons(a)}
+      ${answer ? `<details><summary>Model data</summary><pre>${esc(JSON.stringify(answer, null, 2))}</pre></details>` : ''}
       ${history.length ? `<details><summary>Status changes (${history.length})</summary><ul class="pos">${history.map(e =>
         `<li><span class="mono">${esc(eventTime(e.occurred_at))}</span> ${esc(e.data?.from)} to ${esc(e.data?.to)}, ${esc(e.actor)}${
           e.data?.reason ? `<div class="d">${esc(e.data.reason)}</div>` : ''}</li>`).join('')}</ul></details>` : ''}</article>`;
@@ -2403,8 +2472,8 @@ async function loadPersonHistory(l) {
     const record = person.data[0] || null;
     const [events, actions] = await Promise.all([
       record ? readPersonEvents(record.id) : [],
-      record ? sb.from('next_actions').select(ACTION_COLUMNS).eq('person_id', record.id).order('id', {ascending: false})
-        : Promise.resolve({data: [], error: null})
+      record ? readAll('next_actions', ACTION_COLUMNS, ['id'], q => q.eq('person_id', record.id))
+        .then(data => ({data: data.reverse()}), error => ({error})) : {data: []}
     ]);
     if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
     if (record) l.owner = record.owner || NO_OWNER;
