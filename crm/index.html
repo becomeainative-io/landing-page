@@ -178,6 +178,7 @@ tbody tr.sel{background:var(--desk);box-shadow:inset 3px 0 0 var(--pen)}
 .tag.pen{border-color:var(--pen);color:var(--pen)}
 .tag.mark{background:var(--marker);border-color:var(--marker);color:var(--ink)}
 .tag.stop{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.tag.pause{border:1px dashed var(--ink);color:var(--ink);background:var(--paper)}
 .dim{color:var(--struck)}
 #panel{position:fixed;top:0;right:0;height:100%;width:min(max(70vw,580px),100%);background:var(--paper);border-left:1px solid var(--rule);overflow-y:auto;transform:translateX(100%);transition:transform .15s;z-index:10}
 #panel.open{transform:none}
@@ -351,8 +352,8 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
       </details>
       <select id="f-account" aria-label="Owner"><option value="">All owners</option></select>
       <select id="f-label"><option value="">All labels</option></select>
-      <select id="f-status" title="Show the leads with or without the tag bain:stop">
-        <option value="">All statuses</option><option value="stop">Stop</option><option value="not-stop">Not stopped</option>
+      <select id="f-status" title="Show the leads with the tag bain:stop, with the tag bain:pause, or with neither">
+        <option value="">All statuses</option><option value="stop">Stop</option><option value="pause">Pause</option><option value="not-stop">Not stopped or paused</option>
       </select>
       <label class="chip" id="replied-filter"><input type="checkbox" id="f-replied"> Lead replied</label>
       <label class="chip" id="reply-filter"><input type="checkbox" id="f-reply"> Lead wrote last</label>
@@ -385,6 +386,8 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {db: {schema
 /* CRM membership comes from registered BAIN tags in crm_leads. There are no stages: the Tags column
    shows all tags of the lead, the tag with the highest weight first (Vadym, 30 Nov 2026). */
 const STOP = 'bain:stop';
+// bain:pause stops the person for a time. The workflows treat it as bain:stop (bain-pause.sql, 7 Dec 2026).
+const PAUSE = 'bain:pause';
 let FUNNEL = [], STAGE_NAMES = {}, TAG_WEIGHT = new Map();
 function setBainStages(definitions) {
   FUNNEL = definitions.filter(t => t.scope === 'bain' && t.weight != null)
@@ -902,12 +905,12 @@ function linkedinCards(rows, ctx) {
     weekdayChart('Replies by weekday', rows.filter(r => r.type === 'received')) +
     funnelCard('Funnel now: people with the tag', funnelTags.map(t => [t, pool.filter(l => l.tags.includes(t)).length]), 'All time. The state of the lead list now. A person can skip a stage.') +
     card('Pipeline now', pipeline.length ? reportTable(['Tag', 'People', 'Wait for us', 'Wait for the lead', 'Open action'], pipeline) : reportNote('No leads.'),
-      'Wait for us: the lead wrote last. Wait for the lead: we wrote last. People with bain:stop are not counted as waiting.', true) +
+      'Wait for us: the lead wrote last. Wait for the lead: we wrote last. People with bain:stop or bain:pause are not counted as waiting.', true) +
     card('Qualification of the leads now', rankList(rankCounts(pool.filter(l => l.bainTags.length), segmentOf), null, 'No leads.', 12)) +
     card('Open next actions', rankList(rankCounts(actions, x => x), actions.length, 'No open actions.')) +
     card('Leads that wait longest for us', waiting.length ? reportTable(['Lead', 'Account', 'Waiting for', 'Last message of the lead'],
       waiting.map(l => [leadButton(l), l.account, medianDuration([Date.now() - Date.parse(l.leadAt)]), trunc(l.leadMsg?.text)])) : reportNote('No lead waits for us.'),
-      'The lead wrote last and has no bain:stop tag. Oldest first.', true);
+      'The lead wrote last and has no bain:stop or bain:pause tag. Oldest first.', true);
 }
 function accountsCard(accounts) {
   return card('Activity by account', accounts.length ? reportTable(['Account', 'Sent', 'Received', 'New connections', 'Conversations with a send', 'Reply rate', 'Median time to reply', 'Lead wrote last'], accounts) : reportNote('No activity in this period.'),
@@ -1657,12 +1660,13 @@ function toLead(r) {
 }
 function toBainLead(r) {
   const l = toLead(r);
-  l.stopped = l.tags.includes(STOP);
+  l.stopped = l.tags.includes(STOP) || l.tags.includes(PAUSE);
+  l.paused = l.tags.includes(PAUSE) && !l.tags.includes(STOP);
   l.nextAction = l.personId != null ? nextActions.get(l.personId) || null : null;
   l.nextDue = l.nextAction?.due_at || '';
   // crm.people.owner (people-owner.sql): the account with the most recent conversation, where the lead is a connection.
   l.owner = (l.personId != null && owners.get(l.personId)) || NO_OWNER;
-  if (l.stopped) { l.leadLast = false; l.hay += ' stop'; }
+  if (l.stopped) { l.leadLast = false; l.hay += l.paused ? ' pause' : ' stop'; }
   return l;
 }
 async function loadAll() {
@@ -1942,7 +1946,8 @@ function queueContactSearch(delay = 0) {
       if (error) throw dbError(error);
       contactRows = data.rows.map(r => {
         const contact = toBainLead(r);
-        contact.stopped ||= contact.bainTags.includes(STOP);
+        contact.stopped ||= contact.bainTags.includes(STOP) || contact.bainTags.includes(PAUSE);
+        contact.paused = contact.stopped && !contact.tags.includes(STOP) && !contact.bainTags.includes(STOP);
         return contact;
       });
       $('count').textContent = `${data.total} contacts`;
@@ -1950,7 +1955,7 @@ function queueContactSearch(delay = 0) {
         <td><button type="button" class="btn" data-d="${esc(l.id)}">${esc(l.name)}</button>
         <div class="sub">${esc(l.company || l.headline)}</div></td>
         <td>${esc(countryLabel(l.country))}</td><td>${esc(l.account)}</td>
-        <td><div class="tags">${l.bainTags.map(t => `<span class="tag pen">${esc(t)}</span>`).join('')}</div></td>
+        <td><div class="tags">${l.bainTags.map(t => `<span class="tag ${t === STOP ? 'stop' : t === PAUSE ? 'pause' : 'pen'}">${esc(t)}</span>`).join('')}</div></td>
         </tr>`).join('') || '<tr><td colspan="4" class="empty">No contacts match this search.</td></tr>';
       $('rows').querySelectorAll('[data-d]').forEach(b => b.onclick = () => openLead(b.dataset.d));
       renderPager(data.total, contactPage, 'contacts', next => {
@@ -1968,7 +1973,7 @@ function queueContactSearch(delay = 0) {
 function filtered(ignoreStage) {
   const q = searchText().toLowerCase();
   const a = $('f-account').value, lb = $('f-label').value, st = $('f-status').value;
-  const statusOk = l => !st || (st === 'stop' ? l.stopped : !l.stopped);
+  const statusOk = l => !st || (st === 'stop' ? l.stopped && !l.paused : st === 'pause' ? l.paused : !l.stopped);
   const actionKeys = [...actionSelection].map(k => k.split(':'));
   const actionOk = l => !actionKeys.length || actionKeys.some(([fType, fStatus]) => fType === 'none' ? !l.nextAction
     : l.nextAction?.type === fType && (!fStatus || l.nextAction.status === fStatus));
@@ -1986,23 +1991,28 @@ function filtered(ignoreStage) {
 }
 function leadCell(l) {
   if (!l.leadMsg) return '<span class="dim">no reply</span>';
-  return `<span class="mono">${day(l.leadAt)}</span>${l.leadLast ? ' <span class="tag mark">waits for us</span>' : ''}${l.stopped ? ' <span class="tag stop">stop</span>' : ''}<div class="full">${esc(l.leadMsg.text)}</div>`;
+  return `<span class="mono">${day(l.leadAt)}</span>${l.leadLast ? ' <span class="tag mark">waits for us</span>' : ''}${stopBadge(l)}<div class="full">${esc(l.leadMsg.text)}</div>`;
 }
 function usCell(l) {
   if (!l.usMsg) return l.invitation ? `<span class="dim">connection note only</span><div class="full dim">${esc(l.invitation)}</div>` : '<span class="dim">no message</span>';
   return `<span class="mono">${day(l.usAt)}</span>${l.usLast ? ' <span class="tag mark" title="We wrote last. We wait for an answer from the lead.">waits for lead</span>' : ''}<div class="full">${esc(l.usMsg.text)}</div>`;
 }
 // All tags of the lead, one under the other. The tag with the highest weight is at the top.
+// The badge of a stopped person: stop for bain:stop, pause for bain:pause only.
+function stopBadge(l) {
+  if (!l.stopped) return '';
+  return l.paused ? ' <span class="tag pause">pause</span>' : ' <span class="tag stop">stop</span>';
+}
 function tagsCell(l) {
   const tags = sortedTags(l.tags);
   if (!tags.length) return '<span class="dim">no tags</span>';
-  return `<div class="tags stack">${tags.map(t => `<span class="tag${t === STOP || t === 'stop' ? ' stop' : ' pen'}"
+  return `<div class="tags stack">${tags.map(t => `<span class="tag${t === STOP || t === 'stop' ? ' stop' : t === PAUSE ? ' pause' : ' pen'}"
     title="Weight: ${esc(TAG_WEIGHT.get(t) ?? 'none')}">${esc(t)}</span>`).join('')}</div>`;
 }
 // The open action of the person in crm.next_actions: type, status, date, reason, message and the approval button.
 function nextActionCell(l) {
   const a = l.nextAction;
-  if (!a) return `<span class="dim">${l.stopped ? 'none (stop)' : 'none'}</span>`;
+  if (!a) return `<span class="dim">${l.stopped ? (l.paused ? 'none (pause)' : 'none (stop)') : 'none'}</span>`;
   return `${actionHead(a)}${a.reason ? `<div class="reason">Reason: ${esc(a.reason)}</div>` : ''}${
     a.text ? `<div class="full">${esc(a.text)}</div>` : ''}${approvalButtons(a)}`;
 }
@@ -2463,7 +2473,9 @@ function profileSection(l) {
 const openAction = l => (l.personActions || []).find(a => OPEN_ACTION.includes(a.status)) || l.nextAction || null;
 // After the conversation: the stop, or the next action with its reason and the proposed message.
 function nextActionSection(l) {
-  const stop = l.stopped ? '<div class="sec"><div class="h">STOP</div><span class="tag stop">stop</span> We do not write to this person again.</div>' : '';
+  const stop = !l.stopped ? '' : l.paused
+    ? '<div class="sec"><div class="h">PAUSE</div><span class="tag pause">pause</span> We do not write to this person for a time. Remove bain:pause to put the person back in the queue.</div>'
+    : '<div class="sec"><div class="h">STOP</div><span class="tag stop">stop</span> We do not write to this person again.</div>';
   const a = openAction(l);
   if (!a) return stop;
   return stop + `<div class="sec"><div class="h">NEXT ACTION #${esc(a.id)}, created ${esc(time16(a.created_at))} UTC by ${esc(a.created_by)}</div>
