@@ -72,7 +72,9 @@
   var TRACK_URL = "https://n8n.winwin.travel/webhook/bain-page-event";
   var CTX_COOKIE = "bain_ctx";
   var CTX_DAYS = 90;
-  var PID_RE = /^[a-z0-9]{12}$/;
+  // Any pid of letters, digits, "-" and "_", up to 64 characters (9 Dec 2026). Stripe accepts these characters in
+  // client_reference_id. The CRM ignores an ID that it does not know.
+  var PID_RE = /^[A-Za-z0-9_-]{1,64}$/;
   var LID_RE = /^[A-Za-z0-9_-]{1,60}$/;
   var IDENTITY = ["pid", "linkedin-id"];
 
@@ -126,7 +128,7 @@
     try {
       var q = new URLSearchParams(location.search);
       var ctx = readCtx();
-      var pid = (q.get("pid") || "").toLowerCase();
+      var pid = q.get("pid") || "";
       var lid = q.get("linkedin-id") || "";
       var hasPid = PID_RE.test(pid), hasLid = LID_RE.test(lid);
       if (hasPid || hasLid) {

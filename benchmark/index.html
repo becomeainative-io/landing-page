@@ -20,8 +20,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&family=Caveat:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <!-- Google Analytics 4 + cookie consent of the website (gtag.js loads only after Accept). Works only on becomeainative.io -->
 <link rel="stylesheet" href="/shared/consent.css">
-<script src="/shared/consent.js?v=7"></script>
-<script src="/shared/pid.js?v=1"></script>
+<script src="/shared/consent.js?v=8"></script>
+<script src="/shared/pid.js?v=2"></script>
 <style>
 :root{--paper:#FFFFFF;--desk:#F4F5F7;--ink:#111111;--muted:#4A4E5A;--struck:#8A8F99;--rule:#DADDE3;--rule-strong:#B5B9C2;--pen:#1A4DFF;--marker:#F6E94A;
 --font-body:'Schibsted Grotesk',system-ui,sans-serif;--font-hand:'Caveat',cursive;--font-mono:'IBM Plex Mono',ui-monospace,monospace;--gut:clamp(16px,4vw,48px)}
@@ -245,7 +245,7 @@ table{border-collapse:collapse;width:100%}
 <script>
 /* A link with pid or linkedin-id in the address came from us: the quiz links get source=kanbox.
    shared/pid.js adds pid and linkedin-id to the links (README.md, "The pid rule"). */
-(function(){try{var q=new URLSearchParams(location.search);if(!q.get('linkedin-id')&&!/^[a-z0-9]{12}$/.test((q.get('pid')||'').toLowerCase()))return;
+(function(){try{var q=new URLSearchParams(location.search);if(!q.get('linkedin-id')&&!/^[A-Za-z0-9_-]{1,64}$/.test(q.get('pid')||''))return;
 document.querySelectorAll('a.js-quiz').forEach(function(a){var u=new URL(a.href);u.searchParams.set('source','kanbox');a.href=u.toString();});}catch(e){}})();
 /* Analytics: send a GA4 event for each link click. consent.js sends the events only after Accept.
    quiz_click: a quiz button. privacy_click: the privacy link. link_click: all other links. */

@@ -9,7 +9,9 @@
 //    so links that a script adds or changes later also get it.
 // 3. Other scripts read the identity with window.bainIdentity.get(): { pid: "...", lid: "..." }.
 (function () {
-  var PID_RE = /^[a-z0-9]{12}$/;
+  // Any pid of letters, digits, "-" and "_", up to 64 characters (9 Dec 2026). Stripe accepts these characters in
+  // client_reference_id. The CRM ignores an ID that it does not know.
+  var PID_RE = /^[A-Za-z0-9_-]{1,64}$/;
   var LID_RE = /^[A-Za-z0-9_-]{1,60}$/;
   var HOSTS = ["becomeainative.io", "www.becomeainative.io", "form.becomeainative.io"];
 
@@ -24,7 +26,7 @@
   // Read at each call: the person can click Accept after the page opened.
   function get() {
     var q = new URLSearchParams(location.search);
-    var pid = (q.get("pid") || "").toLowerCase();
+    var pid = q.get("pid") || "";
     var lid = q.get("linkedin-id") || "";
     var out = { pid: PID_RE.test(pid) ? pid : "", lid: LID_RE.test(lid) ? lid : "" };
     if (out.pid || out.lid) return out; // the address wins over the cookie
