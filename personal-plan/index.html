@@ -24,6 +24,7 @@
 <!-- Google Analytics 4 + cookie consent (gtag.js loads only after Accept) -->
 <link rel="stylesheet" href="/shared/consent.css">
 <script src="/shared/consent.js?v=7"></script>
+<script src="/shared/pid.js?v=1"></script>
 <script>
 // Analytics: a GA4 event for each click on an element with data-track (the same code as in /shared/site.js).
 document.addEventListener("click", function (e) {
@@ -460,15 +461,12 @@ render();
 
 <script>
 // The quiz (Tally form X54A4L) redirects here with ?pid=...&source=quiz&score=... (the old links have linkedin-id).
-// Give pid, linkedin-id and source to the offer button, so that the form 4aXEqb on the main page and Stripe know the lead.
+// Give the source to the offer button. shared/pid.js adds pid and linkedin-id (README.md, "The pid rule"),
+// so that the form 4aXEqb on the main page and Stripe know the lead.
 (function () {
   var p = new URLSearchParams(location.search);
-  var id = p.get('linkedin-id');
-  var pid = (p.get('pid') || '').toLowerCase();
   document.querySelectorAll('a[href="https://becomeainative.io/#apply"]').forEach(function (a) {
     var u = new URL('https://becomeainative.io/');
-    if (/^[a-z0-9]{12}$/.test(pid)) u.searchParams.set('pid', pid);
-    if (id && /^[A-Za-z0-9_-]+$/.test(id)) u.searchParams.set('linkedin-id', id);
     u.searchParams.set('source', p.get('source') || 'plan');
     u.hash = 'apply';
     a.href = u.toString();

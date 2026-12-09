@@ -21,8 +21,9 @@
 <meta name="robots" content="noindex">
 <link rel="canonical" href="https://becomeainative.io/benchmark/">
 <meta http-equiv="refresh" content="0; url=/benchmark/">
-<!-- /research/ is the old address of the benchmark. Keep the query (linkedin-id, source) and the hash. -->
-<script>location.replace("/benchmark/" + location.search + location.hash);</script>
+<!-- /research/ is the old address of the benchmark. Keep the query (pid, linkedin-id, source) and the hash. shared/pid.js adds the pid of the cookie if the address has none (README.md, "The pid rule"). -->
+<script src="/shared/pid.js?v=1"></script>
+<script>(function () { var to = "/benchmark/" + location.search + location.hash; location.replace(window.bainIdentity ? window.bainIdentity.addTo(to) : to); })();</script>
 </head>
 <body style="margin:0;background:#fff;color:#111;font:18px/1.5 system-ui,sans-serif;padding:24px">
 <p>The research moved to <a href="/benchmark/">becomeainative.io/benchmark/</a>.</p>

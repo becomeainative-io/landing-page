@@ -28,17 +28,16 @@
   var bfActive = now < BF_END;
   if (!bfActive) document.documentElement.classList.remove("bf");
 
-  // ---------- Pass pid, linkedin-id and source to the quiz and the research page ----------
-  // pid is the public ID of the person (5 Dec 2026). linkedin-id is the old link and still works.
-  var PID_OK = /^[a-z0-9]{12}$/;
-  var pidParam = (params.get("pid") || "").toLowerCase();
-  if (!PID_OK.test(pidParam)) pidParam = "";
+  // ---------- Identity (pid, linkedin-id) and source ----------
+  // shared/pid.js gives the identity (from the address, or from the cookie bain_ctx) and adds it to all our links.
+  // See README.md, "The pid rule". Here: links with data-pass-params also get the source of this page address.
+  var ident = window.bainIdentity ? window.bainIdentity.get() : { pid: "", lid: "" };
+  var pidParam = ident.pid;
   var passLinks = document.querySelectorAll("[data-pass-params]");
   for (var j = 0; j < passLinks.length; j++) {
+    if (!params.get("source")) break;
     var url = new URL(passLinks[j].getAttribute("href"), location.href);
-    if (pidParam) url.searchParams.set("pid", pidParam);
-    if (params.get("linkedin-id")) url.searchParams.set("linkedin-id", params.get("linkedin-id"));
-    if (params.get("source")) url.searchParams.set("source", params.get("source"));
+    url.searchParams.set("source", params.get("source"));
     passLinks[j].setAttribute("href", url.origin === location.origin ? url.pathname + url.search + url.hash : url.toString());
   }
 
@@ -79,10 +78,10 @@
   src.searchParams.set("cohort", String(COHORT));
   src.searchParams.set("source", params.get("source") || "website");
   if (pidParam) src.searchParams.set("pid", pidParam);
-  var linkedinId = params.get("linkedin-id");
-  if (linkedinId && /^[A-Za-z0-9_-]+$/.test(linkedinId)) src.searchParams.set("linkedin-id", linkedinId);
+  var linkedinId = ident.lid;
+  if (linkedinId) src.searchParams.set("linkedin-id", linkedinId);
   // ref is the one ID for the Stripe redirect (client_reference_id): the pid, or the old linkedin-id.
-  var refId = pidParam || (linkedinId && /^[A-Za-z0-9_-]+$/.test(linkedinId) ? linkedinId : "");
+  var refId = pidParam || linkedinId;
   if (refId) src.searchParams.set("ref", refId);
   if (bfActive) src.searchParams.set("promo", "BLACKFRIDAY50");
   frame.setAttribute("data-tally-src", src.toString());
