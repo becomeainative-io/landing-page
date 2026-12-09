@@ -8,3 +8,6 @@
 
 # Lesson downloads are published on purpose
 !lessons/*/downloads/*.md
+
+# The short README links to the internal rules. It is public on the website.
+!/README.md
