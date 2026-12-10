@@ -181,6 +181,8 @@ th{font:12px "IBM Plex Mono",monospace;color:var(--muted);font-weight:400;backgr
 .score-filter-row{display:grid;grid-template-columns:1fr 1fr;gap:4px 6px;margin-bottom:8px}
 .score-filter-row>span{grid-column:1/-1;font-weight:600}
 .score-cell div{line-height:1.35}
+.col-filter-search{width:100%;margin-bottom:6px;padding:4px 6px;border:1px solid var(--rule-strong);font:inherit}
+.tri-opt[hidden]{display:none}
 .tri-hint{margin:0 0 6px;color:var(--muted);font-size:12px}
 .tri-opt{display:flex;align-items:center;gap:8px;width:100%;padding:4px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .tri-opt:hover{background:var(--desk)}
@@ -378,7 +380,6 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
       <select id="f-status" title="Show the leads with the tag bain:stop, with the tag bain:pause, or with neither">
         <option value="">All statuses</option><option value="stop">Stop</option><option value="pause">Pause</option><option value="not-stop">Not stopped or paused</option>
       </select>
-      <input type="search" id="f-city" aria-label="City" placeholder="City" title="Show the leads whose city or location contains this text" style="flex:0 1 140px">
       <select id="f-replied" aria-label="Lead replied">
         <option value="">Replied or not</option><option value="yes">Lead replied</option><option value="no">Lead never replied</option>
       </select>
@@ -447,6 +448,9 @@ const actionSelection = new Set();  // keys of ACTION_TYPE_FILTERS
 const actionExclusion = new Set();
 const actionStatusSelection = new Set();  // keys of ACTION_STATUS_FILTERS
 const actionStatusExclusion = new Set();
+const countryExclusion = new Set();  // the included countries are countrySelection
+const citySelection = new Set();
+const cityExclusion = new Set();
 let confidenceSelection = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const day = s => (s || '').slice(0, 10);
@@ -1786,7 +1790,7 @@ async function loadAll() {
   owners = new Map(ownerRows.map(p => [p.id, p.owner]));
   leads = rows.map(toBainLead).sort((a, b) => a.name.localeCompare(b.name));
   directoryAvailable = hasDirectory;
-  $('country-filter').hidden = !hasDirectory;
+  $('country-filter').hidden = !hasDirectory || listScope !== 'all';  // the lead table has the Country column filter
   if (!hasDirectory) {
     countrySelection.clear();
     if (listScope === 'all') setListScope('bain', false);
@@ -1989,7 +1993,8 @@ function setListScope(scope, read = true) {
   contactRequest++;
   contactRows = []; contactPage = 0; page = 0;
   $('q').placeholder = all ? 'Search name, company, city, LinkedIn' : 'Search name, company, LinkedIn, title, last messages';
-  for (const id of ['funnel', 'preset-tools', 'f-account', 'f-label', 'f-status', 'f-city', 'f-replied', 'reply-filter', 'us-filter', 'cols']) $(id).hidden = all;
+  $('country-filter').hidden = !all || !directoryAvailable;
+  for (const id of ['funnel', 'preset-tools', 'f-account', 'f-label', 'f-status', 'f-replied', 'reply-filter', 'us-filter', 'cols']) $(id).hidden = all;
   renderCountryOptions();
   if (!all) renderHead();
   if (!read) return;
@@ -2046,13 +2051,13 @@ function queueContactSearch(delay = 0) {
 }
 /* ---------- the filters of the lead table as one object ----------
    A preset and the URL keep the same object, so that a preset and a link give the same table (Vadym, 10 Dec 2026). */
-const FILTER_LISTS = ['countries', 'tagsIn', 'tagsOut', 'typeIn', 'typeOut', 'statusIn', 'statusOut'];
-const FILTER_TEXTS = ['q', 'owner', 'label', 'status', 'city', 'replied'];
+const FILTER_LISTS = ['countries', 'countriesOut', 'citiesIn', 'citiesOut', 'tagsIn', 'tagsOut', 'typeIn', 'typeOut', 'statusIn', 'statusOut'];
+const FILTER_TEXTS = ['q', 'owner', 'label', 'status', 'replied'];
 function currentFilters() {
   return {
     q: $('q').value.trim(), owner: $('f-account').value, label: $('f-label').value, status: $('f-status').value,
-    city: $('f-city').value.trim(), replied: $('f-replied').value, leadLast: $('f-reply').checked, usLast: $('f-us').checked,
-    countries: [...countrySelection], tagsIn: [...stageSelection], tagsOut: [...stageExclusion],
+    replied: $('f-replied').value, leadLast: $('f-reply').checked, usLast: $('f-us').checked,
+    countries: [...countrySelection], countriesOut: [...countryExclusion], citiesIn: [...citySelection], citiesOut: [...cityExclusion], tagsIn: [...stageSelection], tagsOut: [...stageExclusion],
     typeIn: [...actionSelection], typeOut: [...actionExclusion], statusIn: [...actionStatusSelection], statusOut: [...actionStatusExclusion],
     score: confidenceSelection
   };
@@ -2075,8 +2080,9 @@ function normFilters(f) {
 const filtersKey = f => JSON.stringify(normFilters(f));
 function leadMatcher(f) {
   const s = normFilters(f), set = k => new Set(s[k] || []);
-  const q = searchText(s.q || '').toLowerCase(), city = (s.city || '').toLowerCase();
-  const tagsIn = set('tagsIn'), tagsOut = set('tagsOut'), countries = set('countries');
+  const q = searchText(s.q || '').toLowerCase();
+  const tagsIn = set('tagsIn'), tagsOut = set('tagsOut'), countries = set('countries'), countriesOut = set('countriesOut');
+  const citiesIn = set('citiesIn'), citiesOut = set('citiesOut');
   const typeIn = set('typeIn'), typeOut = set('typeOut'), statusIn = set('statusIn'), statusOut = set('statusOut');
   const triOk = (inSet, outSet, key) => (!inSet.size || inSet.has(key)) && !outSet.has(key);
   const st = s.status;
@@ -2085,9 +2091,8 @@ function leadMatcher(f) {
     (!st || (st === 'stop' ? l.stopped && !l.paused : st === 'pause' ? l.paused : !l.stopped)) &&
     triOk(typeIn, typeOut, l.nextAction?.type || 'none') && triOk(statusIn, statusOut, l.nextAction?.status || 'none') &&
     scoreFilterOk(l.nextAction, s.score || null) &&
-    (!countries.size || countries.has(l.country)) &&
+    triOk(countries, countriesOut, l.country) && triOk(citiesIn, citiesOut, l.city) &&
     (!q || l.hay.includes(q)) && (!s.owner || l.owner === s.owner) && (!s.label || l.label.split(', ').includes(s.label)) &&
-    (!city || `${l.city} ${l.location}`.toLowerCase().includes(city)) &&
     (!s.replied || (s.replied === 'yes' ? !!l.replied : !l.replied)) && (!s.leadLast || l.leadLast) && (!s.usLast || l.usLast);
 }
 function filtered() { return leads.filter(leadMatcher(currentFilters())); }
@@ -2095,10 +2100,11 @@ function filtered() { return leads.filter(leadMatcher(currentFilters())); }
 function setFilters(f, draw = true) {
   const s = normFilters(f);
   $('q').value = s.q || ''; $('f-account').value = s.owner || ''; $('f-label').value = s.label || '';
-  $('f-status').value = s.status || ''; $('f-city').value = s.city || ''; $('f-replied').value = s.replied || '';
+  $('f-status').value = s.status || ''; $('f-replied').value = s.replied || '';
   $('f-reply').checked = !!s.leadLast; $('f-us').checked = !!s.usLast;
   const fill = (target, k) => { target.clear(); (s[k] || []).forEach(v => target.add(v)); };
-  fill(countrySelection, 'countries'); fill(stageSelection, 'tagsIn'); fill(stageExclusion, 'tagsOut');
+  fill(countrySelection, 'countries'); fill(countryExclusion, 'countriesOut'); fill(citySelection, 'citiesIn'); fill(cityExclusion, 'citiesOut');
+  fill(stageSelection, 'tagsIn'); fill(stageExclusion, 'tagsOut');
   fill(actionSelection, 'typeIn'); fill(actionExclusion, 'typeOut'); fill(actionStatusSelection, 'statusIn'); fill(actionStatusExclusion, 'statusOut');
   confidenceSelection = s.score || null;
   renderCountryOptions();
@@ -2358,6 +2364,8 @@ function renderHead() {
     tags: colFilterHtml('f-stage', 'Show only the leads with one of these tags'),
     nextAction: colFilterHtml('f-action', 'Filter by next action type'),
     actionStatus: colFilterHtml('f-astatus', 'Filter by next action status'),
+    country: colFilterHtml('f-country', 'Filter by country', colFilterBody(true)),
+    city: colFilterHtml('f-city-col', 'Filter by city', colFilterBody(true)),
     confidence: colFilterHtml('f-confidence', 'Filter by average, model and judge scores', scoreFilterForm(confidenceSelection))
   };
   $('head').innerHTML = visibleCols().map(c => {
@@ -2390,11 +2398,14 @@ function renderHead() {
       else selection.add(v);
       page = 0; render();
     };
+    // With a search text, "Select all" selects only the options that the search shows.
     box.querySelectorAll('[data-all]').forEach(b => b.onclick = () => {
       selection.clear(); exclusion.clear();
-      if (b.dataset.all === '1') options().forEach(([k]) => selection.add(k));
+      if (b.dataset.all === '1') options().filter(([, t]) => colFilterFound(box, t)).forEach(([k]) => selection.add(k));
       page = 0; render();
     });
+    const search = box.querySelector('.col-filter-search');
+    if (search) search.oninput = () => searchColFilter(box);
     fillColFilter(id);
   }
   const scoreFilter = $('f-confidence');
@@ -2417,13 +2428,39 @@ function renderHead() {
 const COL_FILTERS = {
   'f-stage': {selection: stageSelection, exclusion: stageExclusion, options: () => FUNNEL, name: 'Tags'},
   'f-action': {selection: actionSelection, exclusion: actionExclusion, options: () => ACTION_TYPE_FILTERS, name: 'Next action type'},
-  'f-astatus': {selection: actionStatusSelection, exclusion: actionStatusExclusion, options: () => ACTION_STATUS_FILTERS, name: 'Next action status'}
+  'f-astatus': {selection: actionStatusSelection, exclusion: actionStatusExclusion, options: () => ACTION_STATUS_FILTERS, name: 'Next action status'},
+  'f-country': {selection: countrySelection, exclusion: countryExclusion, options: () => valueOptions(l => l.country, countryLabel, countrySelection, countryExclusion), name: 'Country'},
+  'f-city-col': {selection: citySelection, exclusion: cityExclusion, options: () => valueOptions(l => l.city, cityLabel, citySelection, cityExclusion), name: 'City'}
 };
+const cityLabel = city => city || 'City unknown';
+// The options of Country and City: each value of the leads with its number of leads, and the values of the filter.
+function valueOptions(get, label, selection, exclusion) {
+  const counts = new Map();
+  for (const l of leads) counts.set(get(l), (counts.get(get(l)) || 0) + 1);
+  for (const v of [...selection, ...exclusion]) if (!counts.has(v)) counts.set(v, 0);
+  return [...counts].map(([v, n]) => [v, label(v), n])
+    .sort((a, b) => Number(!a[0]) - Number(!b[0]) || a[1].localeCompare(b[1]));
+}
+// Country and City have a search field. It hides the options whose name does not contain the text.
+function colFilterFound(box, name) {
+  const text = box.querySelector('.col-filter-search')?.value.trim().toLowerCase();
+  return !text || name.toLowerCase().includes(text);
+}
+function searchColFilter(box) {
+  let shown = 0;
+  box.querySelectorAll('.tri-opt').forEach(b => { b.hidden = !colFilterFound(box, b.dataset.name); shown += !b.hidden; });
+  const none = box.querySelector('.col-filter-none');
+  if (none) none.hidden = shown > 0;
+}
 const TRI_STATE_TEXT = {in: 'included', out: 'excluded', '': 'not used'};
+function colFilterBody(withSearch) {
+  return `<div class="col-filter-actions"><button type="button" class="btn" data-all="1">Select all</button><button type="button" class="btn" data-all="0">Unselect all</button></div>${
+    withSearch ? '<input type="search" class="col-filter-search" aria-label="Find an option" placeholder="Find…"><p class="col-filter-none dim" hidden>No option contains this text.</p>' : ''}<div class="col-filter-options"></div>`;
+}
 function colFilterHtml(id, title, content) {
   return ` <details class="col-filter" id="${id}"><summary title="${esc(title)}">All</summary>
     <div class="col-filter-panel" role="group" aria-label="${esc(title)}">
-      ${content ?? '<div class="col-filter-actions"><button type="button" class="btn" data-all="1">Select all</button><button type="button" class="btn" data-all="0">Unselect all</button></div><div class="col-filter-options"></div>'}
+      ${content ?? colFilterBody(false)}
     </div></details>`;
 }
 // Makes the checkboxes again only when the options change. Otherwise it only sets the checks, so that the focus stays.
@@ -2431,11 +2468,13 @@ function fillColFilter(id) {
   const box = $(id);
   if (!box) return;
   const {selection, exclusion, options} = COL_FILTERS[id], list = box.querySelector('.col-filter-options'), opts = options();
-  const keys = opts.map(([k]) => k).join('\n');
+  const keys = opts.map(([k, t, n]) => `${k}\t${t}\t${n ?? ''}`).join('\n');
   if (list.dataset.keys !== keys) {
     list.dataset.keys = keys;
-    list.innerHTML = '<p class="tri-hint">Click: &#10003; include, &#10005; exclude, empty: not used</p>' + opts.map(([k, t]) =>
-      `<button type="button" class="tri-opt" data-v="${esc(k)}" data-name="${esc(t)}"><span class="tri-box" aria-hidden="true"></span><span class="tri-name">${esc(t)}</span></button>`).join('');
+    list.innerHTML = '<p class="tri-hint">Click: &#10003; include, &#10005; exclude, empty: not used</p>' + opts.map(([k, t, n]) =>
+      `<button type="button" class="tri-opt" data-v="${esc(k)}" data-name="${esc(t)}"><span class="tri-box" aria-hidden="true"></span><span class="tri-name">${esc(t)}</span>${
+        n != null ? `<span class="dim mono" style="margin-left:auto">${n}</span>` : ''}</button>`).join('');
+    searchColFilter(box);
   }
   list.querySelectorAll('.tri-opt').forEach(b => {
     const state = selection.has(b.dataset.v) ? 'in' : exclusion.has(b.dataset.v) ? 'out' : '';
@@ -2490,13 +2529,18 @@ const DEFAULT_PRESETS = [
   {name: 'Paused', filters: {tagsIn: [PAUSE], tagsOut: [STOP]}},
   {name: 'Stopped', filters: {tagsIn: [STOP]}},
   {name: 'Send message, proposed, Avg 80+', filters: {typeIn: ['send_message'], statusIn: ['proposed'], score: {avg_min: '80'}}},
-  {name: 'Dubai', filters: {city: 'dubai'}},
-  {name: 'Dubai, active', filters: {city: 'dubai', tagsOut: [PAUSE, STOP]}}
+  {name: 'Dubai', filters: {citiesIn: ['Dubai']}},
+  {name: 'Dubai, active', filters: {citiesIn: ['Dubai'], tagsOut: [PAUSE, STOP]}}
 ];
 let presets = DEFAULT_PRESETS;
 try {
   const saved = JSON.parse(localStorage.getItem(PRESETS_KEY));
   if (Array.isArray(saved)) presets = saved.filter(p => p && typeof p.name === 'string' && p.filters && typeof p.filters === 'object');
+  // Before the City column filter, a preset had a city text ("dubai"). It becomes a selected city ("Dubai").
+  for (const p of presets) if (typeof p.filters.city === 'string') {
+    const {city, ...rest} = p.filters;
+    p.filters = {...rest, citiesIn: [...(rest.citiesIn || []), city.replace(/\p{L}+/gu, w => w[0].toUpperCase() + w.slice(1))]};
+  }
 } catch (e) {}
 let lastPreset = null;  // the name of the preset that you clicked last
 function savePresets() { try { localStorage.setItem(PRESETS_KEY, JSON.stringify(presets)); } catch (e) {} }
@@ -2624,13 +2668,13 @@ function activeFilters(f = currentFilters()) {
     s.owner ? `Owner: ${s.owner}` : '',
     s.label ? `Label: ${s.label}` : '',
     s.status ? `Status: ${optionText('f-status', s.status)}` : '',
-    s.city ? `City: ${s.city}` : '',
     s.replied ? optionText('f-replied', s.replied) : '',
     s.tagsIn || s.tagsOut ? `Tags: ${names(tags, 'tagsIn', 'tagsOut')}` : '',
     s.typeIn || s.typeOut ? `Next action type: ${names(ACTION_TYPE_FILTERS, 'typeIn', 'typeOut')}` : '',
     s.statusIn || s.statusOut ? `Next action status: ${names(ACTION_STATUS_FILTERS, 'statusIn', 'statusOut')}` : '',
     s.score ? `Confidence: ${scoreFilterText(s.score)}` : '',
-    ...(s.countries || []).map(countryLabel),
+    s.countries || s.countriesOut ? `Country: ${[...(s.countries || []).map(countryLabel), ...(s.countriesOut || []).map(c => `not ${countryLabel(c)}`)].join(', ')}` : '',
+    s.citiesIn || s.citiesOut ? `City: ${[...(s.citiesIn || []).map(cityLabel), ...(s.citiesOut || []).map(c => `not ${cityLabel(c)}`)].join(', ')}` : '',
     s.leadLast ? 'Lead wrote last' : '',
     s.usLast ? 'We wrote last' : ''
   ].filter(Boolean);
@@ -2648,7 +2692,7 @@ $('q').addEventListener('input', () => {
   if (listScope === 'all') { contactPage = 0; queueContactSearch(250); }
   else { page = 0; render(); }
 });
-['f-account', 'f-label', 'f-status', 'f-city', 'f-replied', 'f-reply', 'f-us'].forEach(id => $(id).addEventListener('input', () => { page = 0; render(); }));
+['f-account', 'f-label', 'f-status', 'f-replied', 'f-reply', 'f-us'].forEach(id => $(id).addEventListener('input', () => { page = 0; render(); }));
 
 /* ---------- Profile tab: all the data of the Kanbox member DTO, except the IDs and the sync fields ---------- */
 const ym = (y, m) => y ? (m ? `${y}-${String(m).padStart(2, '0')}` : String(y)) : '';
