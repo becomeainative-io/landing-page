@@ -2571,10 +2571,14 @@ function renderFunnel() {
   });
   const last = presets.find(p => p.name === lastPreset);
   const changed = last && filtersKey(last.filters) !== now;
-  $('preset-tools').innerHTML = `<button type="button" class="btn" id="preset-save">Save as preset</button>
+  // "Clear all filters" sets all filters of the lead table to off (Vadym, 11 Dec 2026).
+  const onCount = activeFilters(currentFilters()).length;
+  $('preset-tools').innerHTML = `<button type="button" class="btn" id="filters-clear"${onCount ? '' : ' disabled'}>Clear all filters${onCount ? ` (${onCount})` : ''}</button>
+    <button type="button" class="btn" id="preset-save">Save as preset</button>
     ${changed ? `<button type="button" class="btn" id="preset-update">Update "${esc(last.name)}"</button>` : ''}
     <button type="button" class="btn" id="preset-link">Copy link to these filters</button>
     <button type="button" class="btn" id="preset-reset">Restore default presets</button>`;
+  $('filters-clear').onclick = () => { lastPreset = null; setFilters({}); };
   $('preset-save').onclick = () => {
     const name = prompt('Name of the new preset:')?.trim();
     if (!name) return;
