@@ -730,10 +730,11 @@ const tallyStatus = r => {
   const status = String(r.payload?.['Tally status'] || '').toLowerCase();
   return ['completed', 'partial'].includes(status) ? status : r.submitted_at || r.payload?.['Submitted at'] ? 'completed' : 'unknown';
 };
-const QUAL = /^bain:(nontech_manager|tech_manager|engineer_not_manager|not_relevant)$/;
+// The role tags of contact qualification version 2 (11 Dec 2026). A person with many roles shows the role with the highest weight.
+const QUAL = /^role:/;
 function segmentOf(lead) {
   if (!lead) return 'Not a BAIN lead';
-  return sortedTags(lead.tags).find(t => QUAL.test(t)) || 'No qualification tag';
+  return sortedTags(lead.tags).find(t => QUAL.test(t)) || 'No role tag';
 }
 
 async function readSource(source, bounds) {
