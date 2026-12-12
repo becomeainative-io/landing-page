@@ -2535,8 +2535,15 @@ const DEFAULT_PRESETS = [
   {name: 'Stopped', filters: {tagsIn: [STOP]}},
   {name: 'Send message, proposed, Avg 80+', filters: {typeIn: ['send_message'], statusIn: ['proposed'], score: {avg_min: '80'}}},
   {name: 'Dubai', filters: {locationsIn: DUBAI_LOCATIONS}},
-  {name: 'Dubai, active', filters: {locationsIn: DUBAI_LOCATIONS, tagsOut: [PAUSE, STOP]}}
+  {name: 'Dubai, active', filters: {locationsIn: DUBAI_LOCATIONS, tagsOut: [PAUSE, STOP]}},
+  // All leads with a human review as the next action, and all leads with a proposed next action (Vadym, 12 Dec 2026).
+  {name: 'Human review', filters: {typeIn: ['human_review']}},
+  {name: 'Proposed', filters: {statusIn: ['proposed']}}
 ];
+// Default presets that came after the first version. A browser with saved presets gets each of them one time.
+// If you delete such a preset, it does not come back.
+const PRESETS_ADDED_KEY = 'bain-crm2-presets-added';
+const ADDED_PRESETS = ['Human review', 'Proposed'];
 let presets = DEFAULT_PRESETS;
 try {
   const saved = JSON.parse(localStorage.getItem(PRESETS_KEY));
@@ -2549,6 +2556,14 @@ try {
     if (cities.includes('dubai')) rest.locationsIn = [...new Set([...(rest.locationsIn || []), ...DUBAI_LOCATIONS])];
     p.filters = rest;
   }
+  const added = new Set(JSON.parse(localStorage.getItem(PRESETS_ADDED_KEY)) || []);
+  const missing = ADDED_PRESETS.filter(name => !added.has(name));
+  if (Array.isArray(saved) && missing.length) {
+    for (const name of missing) if (!presets.some(p => p.name === name)) presets.push(DEFAULT_PRESETS.find(p => p.name === name));
+    localStorage.setItem(PRESETS_KEY, JSON.stringify(presets));
+  }
+  missing.forEach(name => added.add(name));
+  localStorage.setItem(PRESETS_ADDED_KEY, JSON.stringify([...added]));
 } catch (e) {}
 let lastPreset = null;  // the name of the preset that you clicked last
 function savePresets() { try { localStorage.setItem(PRESETS_KEY, JSON.stringify(presets)); } catch (e) {} }
