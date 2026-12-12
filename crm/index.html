@@ -378,10 +378,10 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
       <select id="f-account" aria-label="Owner"><option value="">All owners</option></select>
       <select id="f-label"><option value="">All labels</option></select>
       <select id="f-status" title="Show the leads with the tag bain:stop, with the tag bain:pause, or with neither">
-        <option value="">All statuses</option><option value="stop">Stop</option><option value="pause">Pause</option><option value="not-stop">Not stopped or paused</option>
+        <option value="">All statuses</option><option value="not-stop">Not stopped or paused</option><option value="pause">Pause</option><option value="stop">Stop</option>
       </select>
       <select id="f-replied" aria-label="Lead replied">
-        <option value="">Replied or not</option><option value="yes">Lead replied</option><option value="no">Lead never replied</option>
+        <option value="">Replied or not</option><option value="no">Lead never replied</option><option value="yes">Lead replied</option>
       </select>
       <label class="chip" id="reply-filter"><input type="checkbox" id="f-reply"> Lead wrote last</label>
       <label class="chip" id="us-filter"><input type="checkbox" id="f-us"> We wrote last</label>
@@ -1928,7 +1928,7 @@ $('password-form').onsubmit = async e => {
 function buildFilters() {
   const fill = (id, values, first) => {
     const sel = $(id), keep = sel.value;
-    sel.innerHTML = `<option value="">${first}</option>` + [...new Set(values.filter(Boolean))].sort().map(v => `<option>${esc(v)}</option>`).join('');
+    sel.innerHTML = `<option value="">${first}</option>` + [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(v => `<option>${esc(v)}</option>`).join('');
     sel.value = keep;
   };
   fill('f-account', leads.map(l => l.owner), 'All owners');
@@ -2425,15 +2425,17 @@ function renderHead() {
 // Each option has three states: not used, include (check) and exclude (cross) (Vadym, 10 Dec 2026).
 const COL_FILTERS = {
   'f-stage': {selection: stageSelection, exclusion: stageExclusion, options: tagOptions, name: 'Tags'},
-  'f-action': {selection: actionSelection, exclusion: actionExclusion, options: () => ACTION_TYPE_FILTERS, name: 'Next action type'},
-  'f-astatus': {selection: actionStatusSelection, exclusion: actionStatusExclusion, options: () => ACTION_STATUS_FILTERS, name: 'Next action status'},
+  'f-action': {selection: actionSelection, exclusion: actionExclusion, options: () => byName(ACTION_TYPE_FILTERS), name: 'Next action type'},
+  'f-astatus': {selection: actionStatusSelection, exclusion: actionStatusExclusion, options: () => byName(ACTION_STATUS_FILTERS), name: 'Next action status'},
   'f-location': {selection: locationSelection, exclusion: locationExclusion, options: () => valueOptions(l => [l.location], locationLabel, locationSelection, locationExclusion), name: 'Location'}
 };
 const locationLabel = location => location || 'Location unknown';
-// The options of Tags: all tags of the leads with the number of leads, the BAIN tags with a weight first (Vadym, 12 Dec 2026).
+// All options of all filters are in alphabetical order (Vadym, 12 Dec 2026).
+// "No action" (none) and "Location unknown" (empty) go last.
+const byName = opts => [...opts].sort((a, b) => Number(a[0] === 'none') - Number(b[0] === 'none') || a[1].localeCompare(b[1]));
+// The options of Tags: all tags of the leads with the number of leads.
 function tagOptions() {
-  return valueOptions(l => l.tags, t => t, stageSelection, stageExclusion)
-    .sort((a, b) => (TAG_WEIGHT.has(b[0]) - TAG_WEIGHT.has(a[0])) || (tagRank(a[0]) - tagRank(b[0])) || a[1].localeCompare(b[1]));
+  return valueOptions(l => l.tags, t => t, stageSelection, stageExclusion);
 }
 // The options of Location and Tags: each value of the leads with its number of leads, and the values of the filter.
 // get gives the values of one lead as an array.
@@ -2536,14 +2538,15 @@ const DEFAULT_PRESETS = [
   {name: 'Send message, proposed, Avg 80+', filters: {typeIn: ['send_message'], statusIn: ['proposed'], score: {avg_min: '80'}}},
   {name: 'Dubai', filters: {locationsIn: DUBAI_LOCATIONS}},
   {name: 'Dubai, active', filters: {locationsIn: DUBAI_LOCATIONS, tagsOut: [PAUSE, STOP]}},
-  // All leads with a human review as the next action, and all leads with a proposed next action (Vadym, 12 Dec 2026).
+  // All leads with a human review as the next action, and all proposed messages (Vadym, 12 Dec 2026).
+  // "Send message, proposed" replaces the preset "Proposed" (all proposed actions of all types).
   {name: 'Human review', filters: {typeIn: ['human_review']}},
-  {name: 'Proposed', filters: {statusIn: ['proposed']}}
+  {name: 'Send message, proposed', filters: {typeIn: ['send_message'], statusIn: ['proposed']}}
 ];
 // Default presets that came after the first version. A browser with saved presets gets each of them one time.
 // If you delete such a preset, it does not come back.
 const PRESETS_ADDED_KEY = 'bain-crm2-presets-added';
-const ADDED_PRESETS = ['Human review', 'Proposed'];
+const ADDED_PRESETS = ['Human review', 'Send message, proposed'];
 let presets = DEFAULT_PRESETS;
 try {
   const saved = JSON.parse(localStorage.getItem(PRESETS_KEY));
@@ -2555,6 +2558,12 @@ try {
     const cities = [...(citiesIn || []), ...(typeof city === 'string' ? [city] : [])].map(c => String(c).toLowerCase());
     if (cities.includes('dubai')) rest.locationsIn = [...new Set([...(rest.locationsIn || []), ...DUBAI_LOCATIONS])];
     p.filters = rest;
+  }
+  // The default preset "Proposed" (12 Dec 2026) becomes "Send message, proposed", in the same place.
+  // A preset "Proposed" with other filters is your own preset: it does not change.
+  const replaced = DEFAULT_PRESETS.find(p => p.name === 'Send message, proposed');
+  if (!presets.some(p => p.name === replaced.name)) {
+    presets = presets.map(p => p.name === 'Proposed' && JSON.stringify(p.filters) === '{"statusIn":["proposed"]}' ? replaced : p);
   }
   const added = new Set(JSON.parse(localStorage.getItem(PRESETS_ADDED_KEY)) || []);
   const missing = ADDED_PRESETS.filter(name => !added.has(name));
