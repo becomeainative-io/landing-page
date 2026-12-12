@@ -2199,11 +2199,11 @@ function approvalButtons(a) {
     buttons.push(`<button class="btn" type="button" data-edit="${esc(a.id)}"
       title="Save a new text. The old action is canceled, and a new approved send_message is made.">${a.type === 'send_message' ? 'Edit' : 'Write message'}</button>`);
   }
-  // Cancel (crm.cancel_message): the reason is always "The message does not fit. Sent for regeneration."
-  if (a.type === 'send_message') {
-    buttons.push(`<button class="btn" type="button" data-cancel="${esc(a.id)}"
-      title="Cancel this message. The model writes a new message for this person.">Cancel</button>`);
-  }
+  // Cancel shows for each open action of each type (Vadym, 12 Dec 2026). The database does not cancel an action in sending.
+  // send_message: crm.cancel_message, the reason is always "The message does not fit. Sent for regeneration."
+  // wait and human_review: crm.team_set_action_status with the status canceled and CANCEL_REASON.
+  buttons.push(`<button class="btn" type="button" data-cancel="${esc(a.id)}" data-type="${esc(a.type)}"
+    title="Cancel this action. The automation makes a new action for this person.">Cancel</button>`);
   return buttons.length ? `<div class="act-btns">${buttons.join('')}</div>` : '';
 }
 // One listener for all approval and edit buttons: in the table, in the conversation and in the Actions tab.
@@ -2214,7 +2214,8 @@ document.addEventListener('click', e => {
   e.stopPropagation(); e.preventDefault();
   if (b.dataset.approve) void setApproval(Number(b.dataset.approve), b.dataset.to === '1', b);
   else if (b.dataset.cancel) {
-    if (confirm('Cancel this message? The model writes a new message for this person.')) void cancelMessage(Number(b.dataset.cancel), b);
+    const what = b.dataset.type === 'send_message' ? 'message' : 'action';
+    if (confirm(`Cancel this ${what}? The automation makes a new action for this person.`)) void cancelMessage(Number(b.dataset.cancel), b, b.dataset.type);
   }
   else openEditor(Number(b.dataset.edit), b);
 }, true);
@@ -2273,12 +2274,15 @@ async function saveEdit(a, form) {
   l.history = null;
   loadPersonHistory(l).then(() => { if (activeCard === card) showPersonHistory(card); }).catch(() => {});
 }
-// Cancel: the person has no next action. The model writes a new message in the next run of bain lead next action.
-async function cancelMessage(id, button) {
+// Cancel: the person has no next action. The automation makes a new action in the next run of bain lead next action.
+const CANCEL_REASON = 'Canceled by the team in the CRM. The automation makes a new action.';
+async function cancelMessage(id, button, type = 'send_message') {
   const version = authVersion, label = button.textContent;
   button.disabled = true; button.textContent = 'Saving…';
   button.parentNode.querySelector('.act-err')?.remove();
-  const {error} = await sb.rpc('cancel_message', {p_action_id: id});
+  const {error} = type === 'send_message'
+    ? await sb.rpc('cancel_message', {p_action_id: id})
+    : await sb.rpc('team_set_action_status', {p_action_id: id, p_status: 'canceled', p_reason: CANCEL_REASON});
   if (version !== authVersion) return;
   if (error) {
     button.disabled = false; button.textContent = label;
