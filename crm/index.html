@@ -168,7 +168,7 @@ th{font:12px "IBM Plex Mono",monospace;color:var(--muted);font-weight:400;backgr
 .confidence-sort{border:0;background:transparent;color:inherit;padding:0;font:inherit}
 [aria-sort=ascending]>.confidence-sort::after{content:" ↑"}
 [aria-sort=descending]>.confidence-sort::after{content:" ↓"}
-/* Column filters with checkboxes (Tags, Next Action). The panel is fixed, so that the scroll box of the table does not cut it. */
+/* Column filters with checkboxes (Tags, Location, Next Action). The panel is fixed, so that the scroll box of the table does not cut it. */
 .col-filter{display:inline-block;margin-left:6px;vertical-align:middle}
 .col-filter summary{list-style:none;display:block;min-width:62px;max-width:140px;padding:2px 20px 2px 6px;border:1px solid var(--rule-strong);background:var(--paper);color:var(--ink);font:12px "IBM Plex Mono",monospace;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative}
 .col-filter summary::-webkit-details-marker{display:none}
@@ -421,7 +421,6 @@ function setBainStages(definitions) {
     .sort((a, b) => a.weight - b.weight || a.tag.localeCompare(b.tag)).map(t => [t.tag, t.tag]);
   STAGE_NAMES = Object.fromEntries(FUNNEL);
   TAG_WEIGHT = new Map(definitions.filter(t => t.weight != null).map(t => [t.tag, t.weight]));
-  for (const set of [stageSelection, stageExclusion]) for (const tag of set) if (!STAGE_NAMES[tag]) set.delete(tag);
 }
 // A tag without a weight goes after the tags with a weight.
 const tagRank = tag => TAG_WEIGHT.get(tag) ?? -Infinity;
@@ -442,15 +441,15 @@ let nextActions = new Map();
 // The selected options of the Tags and Next Action column filters. An empty selection shows all leads.
 // A lead shows when it agrees with one or more of the selected options.
 // The excluded options hide each lead that agrees with one or more of them. An option is in one set or in no set.
-const stageSelection = new Set();   // BAIN tags
+const stageSelection = new Set();   // all tags of the leads (Vadym, 12 Dec 2026)
 const stageExclusion = new Set();
 const actionSelection = new Set();  // keys of ACTION_TYPE_FILTERS
 const actionExclusion = new Set();
 const actionStatusSelection = new Set();  // keys of ACTION_STATUS_FILTERS
 const actionStatusExclusion = new Set();
-const countryExclusion = new Set();  // the included countries are countrySelection
-const citySelection = new Set();
-const cityExclusion = new Set();
+// The Location column: the LinkedIn location of crm_leads, without changes. It replaces Country and City (Vadym, 12 Dec 2026).
+const locationSelection = new Set();
+const locationExclusion = new Set();
 let confidenceSelection = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const day = s => (s || '').slice(0, 10);
@@ -1791,7 +1790,7 @@ async function loadAll() {
   owners = new Map(ownerRows.map(p => [p.id, p.owner]));
   leads = rows.map(toBainLead).sort((a, b) => a.name.localeCompare(b.name));
   directoryAvailable = hasDirectory;
-  $('country-filter').hidden = !hasDirectory || listScope !== 'all';  // the lead table has the Country column filter
+  $('country-filter').hidden = !hasDirectory || listScope !== 'all';  // the lead table has the Location column filter
   if (!hasDirectory) {
     countrySelection.clear();
     if (listScope === 'all') setListScope('bain', false);
@@ -2052,13 +2051,13 @@ function queueContactSearch(delay = 0) {
 }
 /* ---------- the filters of the lead table as one object ----------
    A preset and the URL keep the same object, so that a preset and a link give the same table (Vadym, 10 Dec 2026). */
-const FILTER_LISTS = ['countries', 'countriesOut', 'citiesIn', 'citiesOut', 'tagsIn', 'tagsOut', 'typeIn', 'typeOut', 'statusIn', 'statusOut'];
+const FILTER_LISTS = ['locationsIn', 'locationsOut', 'tagsIn', 'tagsOut', 'typeIn', 'typeOut', 'statusIn', 'statusOut'];
 const FILTER_TEXTS = ['q', 'owner', 'label', 'status', 'replied'];
 function currentFilters() {
   return {
     q: $('q').value.trim(), owner: $('f-account').value, label: $('f-label').value, status: $('f-status').value,
     replied: $('f-replied').value, leadLast: $('f-reply').checked, usLast: $('f-us').checked,
-    countries: [...countrySelection], countriesOut: [...countryExclusion], citiesIn: [...citySelection], citiesOut: [...cityExclusion], tagsIn: [...stageSelection], tagsOut: [...stageExclusion],
+    locationsIn: [...locationSelection], locationsOut: [...locationExclusion], tagsIn: [...stageSelection], tagsOut: [...stageExclusion],
     typeIn: [...actionSelection], typeOut: [...actionExclusion], statusIn: [...actionStatusSelection], statusOut: [...actionStatusExclusion],
     score: confidenceSelection
   };
@@ -2082,8 +2081,7 @@ const filtersKey = f => JSON.stringify(normFilters(f));
 function leadMatcher(f) {
   const s = normFilters(f), set = k => new Set(s[k] || []);
   const q = searchText(s.q || '').toLowerCase();
-  const tagsIn = set('tagsIn'), tagsOut = set('tagsOut'), countries = set('countries'), countriesOut = set('countriesOut');
-  const citiesIn = set('citiesIn'), citiesOut = set('citiesOut');
+  const tagsIn = set('tagsIn'), tagsOut = set('tagsOut'), locationsIn = set('locationsIn'), locationsOut = set('locationsOut');
   const typeIn = set('typeIn'), typeOut = set('typeOut'), statusIn = set('statusIn'), statusOut = set('statusOut');
   const triOk = (inSet, outSet, key) => (!inSet.size || inSet.has(key)) && !outSet.has(key);
   const st = s.status;
@@ -2092,7 +2090,7 @@ function leadMatcher(f) {
     (!st || (st === 'stop' ? l.stopped && !l.paused : st === 'pause' ? l.paused : !l.stopped)) &&
     triOk(typeIn, typeOut, l.nextAction?.type || 'none') && triOk(statusIn, statusOut, l.nextAction?.status || 'none') &&
     scoreFilterOk(l.nextAction, s.score || null) &&
-    triOk(countries, countriesOut, l.country) && triOk(citiesIn, citiesOut, l.city) &&
+    triOk(locationsIn, locationsOut, l.location) &&
     (!q || l.hay.includes(q)) && (!s.owner || l.owner === s.owner) && (!s.label || l.label.split(', ').includes(s.label)) &&
     (!s.replied || (s.replied === 'yes' ? !!l.replied : !l.replied)) && (!s.leadLast || l.leadLast) && (!s.usLast || l.usLast);
 }
@@ -2104,7 +2102,7 @@ function setFilters(f, draw = true) {
   $('f-status').value = s.status || ''; $('f-replied').value = s.replied || '';
   $('f-reply').checked = !!s.leadLast; $('f-us').checked = !!s.usLast;
   const fill = (target, k) => { target.clear(); (s[k] || []).forEach(v => target.add(v)); };
-  fill(countrySelection, 'countries'); fill(countryExclusion, 'countriesOut'); fill(citySelection, 'citiesIn'); fill(cityExclusion, 'citiesOut');
+  fill(locationSelection, 'locationsIn'); fill(locationExclusion, 'locationsOut');
   fill(stageSelection, 'tagsIn'); fill(stageExclusion, 'tagsOut');
   fill(actionSelection, 'typeIn'); fill(actionExclusion, 'typeOut'); fill(actionStatusSelection, 'statusIn'); fill(actionStatusExclusion, 'statusOut');
   confidenceSelection = s.score || null;
@@ -2114,14 +2112,15 @@ function setFilters(f, draw = true) {
   if (draw) render();
 }
 /* ---------- the filters in the URL: a link to the CRM opens the same table ---------- */
-// An empty country (country unknown) is "-" in the URL.
+// An empty location (location unknown) is "-" in the URL. A location contains commas, so "|" divides the locations.
+const listSep = k => k.startsWith('locations') ? '|' : ',';
 let urlFiltersRead = false;
 function filtersToQuery(f) {
   const s = normFilters(f), p = new URLSearchParams();
   for (const k of FILTER_TEXTS) if (s[k]) p.set(k, s[k]);
   if (s.leadLast) p.set('leadLast', '1');
   if (s.usLast) p.set('usLast', '1');
-  for (const k of FILTER_LISTS) if (s[k]) p.set(k, s[k].map(v => v === '' ? '-' : v).join(','));
+  for (const k of FILTER_LISTS) if (s[k]) p.set(k, s[k].map(v => v === '' ? '-' : v).join(listSep(k)));
   for (const [k] of SCORE_FILTERS) {
     const min = s.score?.[`${k}_min`], max = s.score?.[`${k}_max`];
     if (min != null || max != null) p.set(k, `${min ?? ''}-${max ?? ''}`);
@@ -2132,7 +2131,7 @@ function queryToFilters(search) {
   const p = new URLSearchParams(search), f = {score: {}};
   for (const k of FILTER_TEXTS) if (p.get(k)) f[k] = p.get(k);
   f.leadLast = p.get('leadLast') === '1'; f.usLast = p.get('usLast') === '1';
-  for (const k of FILTER_LISTS) if (p.get(k)) f[k] = p.get(k).split(',').map(v => v === '-' ? '' : v);
+  for (const k of FILTER_LISTS) if (p.get(k)) f[k] = p.get(k).split(listSep(k)).map(v => v === '-' ? '' : v);
   for (const [k] of SCORE_FILTERS) {
     const m = /^(\d{0,3})-(\d{0,3})$/.exec(p.get(k) || '');
     if (m && m[1]) f.score[`${k}_min`] = m[1];
@@ -2332,8 +2331,7 @@ const COLUMNS = [
   {k: 'name', title: 'Lead', on: true, td: l => `<td class="lead-cell"><div class="nm">${esc(l.name)}</div>${l.company ? `<div class="co">${esc(l.company)}</div>` : ''}<div class="sub">${esc(l.headline)}</div></td>`},
   {k: 'plainId', title: 'LinkedIn Plain ID', on: true, td: l => `<td class="mono nowrap">${l.plainId !== '' ? esc(l.plainId) : '<span class="dim">none</span>'}</td>`},
   {k: 'owner', title: 'Owner', on: true, td: l => `<td>${esc(l.owner)}</td>`},
-  {k: 'country', title: 'Country', on: false, td: l => `<td>${esc(countryLabel(l.country))}</td>`},
-  {k: 'city', title: 'City', on: false, td: l => `<td>${esc(l.city)}</td>`},
+  {k: 'location', title: 'Location', on: true, td: l => `<td>${esc(l.location)}</td>`},
   {k: 'label', title: 'Label', on: false, td: l => `<td><span class="tag">${esc(l.label)}</span></td>`},
   {k: 'connected', title: 'Connected', on: true, td: l => `<td class="mono nowrap">${l.connected ? esc(day(l.connected)) : '<span class="dim">-</span>'}</td>`},
   {k: 'tags', title: 'Tags', on: true, td: l => `<td>${tagsCell(l)}</td>`},
@@ -2348,7 +2346,7 @@ const COLS_KEY = 'bain-crm2-column-choices';
 let choices = {};
 try { const s = JSON.parse(localStorage.getItem(COLS_KEY)); if (s && typeof s === 'object' && !Array.isArray(s)) choices = s; } catch (e) {}
 let shown = new Set(COLUMNS.filter(c => choices[c.k] ?? c.on).map(c => c.k));
-const availableCols = () => COLUMNS.filter(c => directoryAvailable || !['country', 'city'].includes(c.k));
+const availableCols = () => COLUMNS;
 const visibleCols = () => availableCols().filter(c => shown.has(c.k));
 function renderColumnPicker() {
   $('cols').innerHTML = '<span class="lbl">Columns:</span>' + availableCols().map(c =>
@@ -2362,11 +2360,10 @@ function renderColumnPicker() {
 }
 function renderHead() {
   const headFilter = {
-    tags: colFilterHtml('f-stage', 'Show only the leads with one of these tags'),
+    tags: colFilterHtml('f-stage', 'Filter by tag', colFilterBody(true)),
     nextAction: colFilterHtml('f-action', 'Filter by next action type'),
     actionStatus: colFilterHtml('f-astatus', 'Filter by next action status'),
-    country: colFilterHtml('f-country', 'Filter by country', colFilterBody(true)),
-    city: colFilterHtml('f-city-col', 'Filter by city', colFilterBody(true)),
+    location: colFilterHtml('f-location', 'Filter by location. Type a country or a city, then Select all', colFilterBody(true)),
     confidence: colFilterHtml('f-confidence', 'Filter by average, model and judge scores', scoreFilterForm(confidenceSelection))
   };
   $('head').innerHTML = visibleCols().map(c => {
@@ -2423,26 +2420,31 @@ function renderHead() {
     });
   }
 }
-/* ---------- column filters with checkboxes: Tags and Next Action ---------- */
+/* ---------- column filters with checkboxes: Tags, Location and Next Action ---------- */
 // Each filter has "Select all" and "Unselect all". "Unselect all" removes the filter: the table shows all leads.
 // Each option has three states: not used, include (check) and exclude (cross) (Vadym, 10 Dec 2026).
 const COL_FILTERS = {
-  'f-stage': {selection: stageSelection, exclusion: stageExclusion, options: () => FUNNEL, name: 'Tags'},
+  'f-stage': {selection: stageSelection, exclusion: stageExclusion, options: tagOptions, name: 'Tags'},
   'f-action': {selection: actionSelection, exclusion: actionExclusion, options: () => ACTION_TYPE_FILTERS, name: 'Next action type'},
   'f-astatus': {selection: actionStatusSelection, exclusion: actionStatusExclusion, options: () => ACTION_STATUS_FILTERS, name: 'Next action status'},
-  'f-country': {selection: countrySelection, exclusion: countryExclusion, options: () => valueOptions(l => l.country, countryLabel, countrySelection, countryExclusion), name: 'Country'},
-  'f-city-col': {selection: citySelection, exclusion: cityExclusion, options: () => valueOptions(l => l.city, cityLabel, citySelection, cityExclusion), name: 'City'}
+  'f-location': {selection: locationSelection, exclusion: locationExclusion, options: () => valueOptions(l => [l.location], locationLabel, locationSelection, locationExclusion), name: 'Location'}
 };
-const cityLabel = city => city || 'City unknown';
-// The options of Country and City: each value of the leads with its number of leads, and the values of the filter.
+const locationLabel = location => location || 'Location unknown';
+// The options of Tags: all tags of the leads with the number of leads, the BAIN tags with a weight first (Vadym, 12 Dec 2026).
+function tagOptions() {
+  return valueOptions(l => l.tags, t => t, stageSelection, stageExclusion)
+    .sort((a, b) => (TAG_WEIGHT.has(b[0]) - TAG_WEIGHT.has(a[0])) || (tagRank(a[0]) - tagRank(b[0])) || a[1].localeCompare(b[1]));
+}
+// The options of Location and Tags: each value of the leads with its number of leads, and the values of the filter.
+// get gives the values of one lead as an array.
 function valueOptions(get, label, selection, exclusion) {
   const counts = new Map();
-  for (const l of leads) counts.set(get(l), (counts.get(get(l)) || 0) + 1);
+  for (const l of leads) for (const v of new Set(get(l))) counts.set(v, (counts.get(v) || 0) + 1);
   for (const v of [...selection, ...exclusion]) if (!counts.has(v)) counts.set(v, 0);
   return [...counts].map(([v, n]) => [v, label(v), n])
     .sort((a, b) => Number(!a[0]) - Number(!b[0]) || a[1].localeCompare(b[1]));
 }
-// Country and City have a search field. It hides the options whose name does not contain the text.
+// Location and Tags have a search field. It hides the options whose name does not contain the text.
 function colFilterFound(box, name) {
   const text = box.querySelector('.col-filter-search')?.value.trim().toLowerCase();
   return !text || name.toLowerCase().includes(text);
@@ -2678,8 +2680,7 @@ function activeFilters(f = currentFilters()) {
     s.typeIn || s.typeOut ? `Next action type: ${names(ACTION_TYPE_FILTERS, 'typeIn', 'typeOut')}` : '',
     s.statusIn || s.statusOut ? `Next action status: ${names(ACTION_STATUS_FILTERS, 'statusIn', 'statusOut')}` : '',
     s.score ? `Confidence: ${scoreFilterText(s.score)}` : '',
-    s.countries || s.countriesOut ? `Country: ${[...(s.countries || []).map(countryLabel), ...(s.countriesOut || []).map(c => `not ${countryLabel(c)}`)].join(', ')}` : '',
-    s.citiesIn || s.citiesOut ? `City: ${[...(s.citiesIn || []).map(cityLabel), ...(s.citiesOut || []).map(c => `not ${cityLabel(c)}`)].join(', ')}` : '',
+    s.locationsIn || s.locationsOut ? `Location: ${[...(s.locationsIn || []).map(locationLabel), ...(s.locationsOut || []).map(c => `not ${locationLabel(c)}`)].join(', ')}` : '',
     s.leadLast ? 'Lead wrote last' : '',
     s.usLast ? 'We wrote last' : ''
   ].filter(Boolean);
