@@ -2523,6 +2523,8 @@ document.addEventListener('keydown', e => {
    and how many we wait for. The browser keeps the presets (localStorage). Share a set of filters with its link. */
 const PRESETS_KEY = 'bain-crm2-presets';
 const CLOSED_TAGS = ['bain:paid', PAUSE, STOP];
+// The LinkedIn locations of Dubai (Vadym, 12 Dec 2026).
+const DUBAI_LOCATIONS = ['Dubai, Dubai, United Arab Emirates', 'Dubai, United Arab Emirates'];
 const DEFAULT_PRESETS = [
   {name: 'Pre-interest', filters: {replied: 'no', tagsOut: ['bain:research', 'bain:quiz', 'bain:applied', ...CLOSED_TAGS]}},
   {name: 'Interested', filters: {replied: 'yes', tagsOut: ['bain:research', 'bain:quiz', 'bain:applied', ...CLOSED_TAGS]}},
@@ -2532,17 +2534,20 @@ const DEFAULT_PRESETS = [
   {name: 'Paused', filters: {tagsIn: [PAUSE], tagsOut: [STOP]}},
   {name: 'Stopped', filters: {tagsIn: [STOP]}},
   {name: 'Send message, proposed, Avg 80+', filters: {typeIn: ['send_message'], statusIn: ['proposed'], score: {avg_min: '80'}}},
-  {name: 'Dubai', filters: {citiesIn: ['Dubai']}},
-  {name: 'Dubai, active', filters: {citiesIn: ['Dubai'], tagsOut: [PAUSE, STOP]}}
+  {name: 'Dubai', filters: {locationsIn: DUBAI_LOCATIONS}},
+  {name: 'Dubai, active', filters: {locationsIn: DUBAI_LOCATIONS, tagsOut: [PAUSE, STOP]}}
 ];
 let presets = DEFAULT_PRESETS;
 try {
   const saved = JSON.parse(localStorage.getItem(PRESETS_KEY));
   if (Array.isArray(saved)) presets = saved.filter(p => p && typeof p.name === 'string' && p.filters && typeof p.filters === 'object');
-  // Before the City column filter, a preset had a city text ("dubai"). It becomes a selected city ("Dubai").
-  for (const p of presets) if (typeof p.filters.city === 'string') {
-    const {city, ...rest} = p.filters;
-    p.filters = {...rest, citiesIn: [...(rest.citiesIn || []), city.replace(/\p{L}+/gu, w => w[0].toUpperCase() + w.slice(1))]};
+  // Before the Location column (12 Dec 2026), a preset had a city ("dubai" or citiesIn: ["Dubai"]).
+  // The city Dubai becomes the Dubai locations. The Location filter replaces the other country and city filters.
+  for (const p of presets) {
+    const {city, citiesIn, citiesOut, countries, countriesOut, ...rest} = p.filters;
+    const cities = [...(citiesIn || []), ...(typeof city === 'string' ? [city] : [])].map(c => String(c).toLowerCase());
+    if (cities.includes('dubai')) rest.locationsIn = [...new Set([...(rest.locationsIn || []), ...DUBAI_LOCATIONS])];
+    p.filters = rest;
   }
 } catch (e) {}
 let lastPreset = null;  // the name of the preset that you clicked last
