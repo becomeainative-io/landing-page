@@ -451,6 +451,8 @@ const actionStatusExclusion = new Set();
 const locationSelection = new Set();
 const locationExclusion = new Set();
 let confidenceSelection = null;
+// The period in which the next action was created: {from, to} as YYYY-MM-DD in UTC, or null (Vadym, 13 Dec 2026).
+let actionCreatedRange = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const day = s => (s || '').slice(0, 10);
 const time16 = s => (s || '').slice(0, 16).replace('T', ' ');
@@ -632,6 +634,24 @@ function scoreFilterOk(action, value) {
     if (min == null && max == null) return true;
     return s[k] != null && s[k] >= Number(min ?? 0) && s[k] <= Number(max ?? 100);
   });
+}
+// The filter of the column "Next action created (UTC)": a period of days, both days included (Vadym, 13 Dec 2026).
+// A lead without an open next action does not match a period.
+function actionCreatedForm(value) {
+  const input = (name, title) => `<label>${title}<input name="${name}" type="date" value="${esc(value?.[name])}"></label>`;
+  return `<form class="activity-filter-form"><div class="score-filter-row"><span>Created</span>${input('from', 'From')}${input('to', 'To')}</div>
+    <div class="col-filter-actions"><button class="btn" type="submit">Apply</button>
+    <button class="btn" type="button" data-clear-filter>Clear</button></div></form>`;
+}
+function actionCreatedText(value) {
+  if (!value || (!value.from && !value.to)) return 'All';
+  if (value.from && value.to) return value.from === value.to ? value.from : `${value.from} to ${value.to}`;
+  return value.from ? `from ${value.from}` : `to ${value.to}`;
+}
+function actionCreatedOk(action, from, to) {
+  if (!from && !to) return true;
+  const d = day(action?.created_at);
+  return !!d && (!from || d >= from) && (!to || d <= to);
 }
 function judgeCell(row) {
   const score = judgeScoreOf(row);
@@ -2052,14 +2072,14 @@ function queueContactSearch(delay = 0) {
 /* ---------- the filters of the lead table as one object ----------
    A preset and the URL keep the same object, so that a preset and a link give the same table (Vadym, 10 Dec 2026). */
 const FILTER_LISTS = ['locationsIn', 'locationsOut', 'tagsIn', 'tagsOut', 'typeIn', 'typeOut', 'statusIn', 'statusOut'];
-const FILTER_TEXTS = ['q', 'owner', 'label', 'status', 'replied'];
+const FILTER_TEXTS = ['q', 'owner', 'label', 'status', 'replied', 'actionFrom', 'actionTo'];
 function currentFilters() {
   return {
     q: $('q').value.trim(), owner: $('f-account').value, label: $('f-label').value, status: $('f-status').value,
     replied: $('f-replied').value, leadLast: $('f-reply').checked, usLast: $('f-us').checked,
     locationsIn: [...locationSelection], locationsOut: [...locationExclusion], tagsIn: [...stageSelection], tagsOut: [...stageExclusion],
     typeIn: [...actionSelection], typeOut: [...actionExclusion], statusIn: [...actionStatusSelection], statusOut: [...actionStatusExclusion],
-    score: confidenceSelection
+    score: confidenceSelection, actionFrom: actionCreatedRange?.from || '', actionTo: actionCreatedRange?.to || ''
   };
 }
 // Keeps only the filters that are on, in a fixed order, so that two equal sets of filters give the same JSON.
@@ -2089,7 +2109,7 @@ function leadMatcher(f) {
     (!tagsIn.size || l.tags.some(t => tagsIn.has(t))) && !l.tags.some(t => tagsOut.has(t)) &&
     (!st || (st === 'stop' ? l.stopped && !l.paused : st === 'pause' ? l.paused : !l.stopped)) &&
     triOk(typeIn, typeOut, l.nextAction?.type || 'none') && triOk(statusIn, statusOut, l.nextAction?.status || 'none') &&
-    scoreFilterOk(l.nextAction, s.score || null) &&
+    scoreFilterOk(l.nextAction, s.score || null) && actionCreatedOk(l.nextAction, s.actionFrom, s.actionTo) &&
     triOk(locationsIn, locationsOut, l.location) &&
     (!q || l.hay.includes(q)) && (!s.owner || l.owner === s.owner) && (!s.label || l.label.split(', ').includes(s.label)) &&
     (!s.replied || (s.replied === 'yes' ? !!l.replied : !l.replied)) && (!s.leadLast || l.leadLast) && (!s.usLast || l.usLast);
@@ -2106,6 +2126,7 @@ function setFilters(f, draw = true) {
   fill(stageSelection, 'tagsIn'); fill(stageExclusion, 'tagsOut');
   fill(actionSelection, 'typeIn'); fill(actionExclusion, 'typeOut'); fill(actionStatusSelection, 'statusIn'); fill(actionStatusExclusion, 'statusOut');
   confidenceSelection = s.score || null;
+  actionCreatedRange = s.actionFrom || s.actionTo ? {from: s.actionFrom || '', to: s.actionTo || ''} : null;
   renderCountryOptions();
   page = 0;
   if (listScope === 'bain') renderHead();
@@ -2341,6 +2362,7 @@ const COLUMNS = [
   {k: 'tags', title: 'Tags', on: true, td: l => `<td>${tagsCell(l)}</td>`},
   {k: 'nextAction', title: 'Next action type', on: true, td: l => `<td>${nextActionCell(l)}</td>`},
   {k: 'actionStatus', title: 'Next action status', on: true, td: l => `<td>${actionStatusCell(l.nextAction)}</td>`},
+  {k: 'actionCreated', title: 'Next action created (UTC)', on: true, td: l => `<td class="mono nowrap">${l.nextAction?.created_at ? esc(time16(l.nextAction.created_at)) : '<span class="dim">-</span>'}</td>`},
   {k: 'confidence', title: 'Confidence', on: true, td: l => scoreCell(l.nextAction)},
   {k: 'leadAt', title: 'Last from lead', on: true, td: l => `<td>${leadCell(l)}</td>`},
   {k: 'usAt', title: 'Last from us', on: true, td: l => `<td>${usCell(l)}</td>`}
@@ -2368,7 +2390,8 @@ function renderHead() {
     nextAction: colFilterHtml('f-action', 'Filter by next action type'),
     actionStatus: colFilterHtml('f-astatus', 'Filter by next action status'),
     location: colFilterHtml('f-location', 'Filter by location. Type a country or a city, then Select all', colFilterBody(true)),
-    confidence: colFilterHtml('f-confidence', 'Filter by average, model and judge scores', scoreFilterForm(confidenceSelection))
+    confidence: colFilterHtml('f-confidence', 'Filter by average, model and judge scores', scoreFilterForm(confidenceSelection)),
+    actionCreated: colFilterHtml('f-created', 'Filter by the date when the next action was created (UTC)', actionCreatedForm(actionCreatedRange))
   };
   $('head').innerHTML = visibleCols().map(c => {
     const title = c.k === 'confidence' ? `<button type="button" class="confidence-sort">${esc(c.title)}</button>` : esc(c.title);
@@ -2377,7 +2400,7 @@ function renderHead() {
   }).join('');
   $('head').querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
     const k = th.dataset.k;
-    sortDir = sortKey === k ? -sortDir : (['last', 'leadAt', 'usAt', 'tags', 'confidence'].includes(k) ? -1 : 1);
+    sortDir = sortKey === k ? -sortDir : (['last', 'leadAt', 'usAt', 'tags', 'confidence', 'actionCreated'].includes(k) ? -1 : 1);
     sortKey = k;
     $('head').querySelector('th[aria-sort]')?.removeAttribute('aria-sort');
     th.setAttribute('aria-sort', sortDir === 1 ? 'ascending' : 'descending');
@@ -2419,6 +2442,19 @@ function renderHead() {
     bindColumnFilterForm(scoreFilter, value => {
       confidenceSelection = value;
       summary.textContent = scoreFilterText(value);
+      page = 0;
+      render();
+    });
+  }
+  const createdFilter = $('f-created');
+  if (createdFilter) {
+    const summary = createdFilter.querySelector('summary');
+    summary.textContent = actionCreatedText(actionCreatedRange);
+    createdFilter.onclick = e => e.stopPropagation();
+    createdFilter.ontoggle = () => { if (createdFilter.open) { closeColFilters(createdFilter); placeColFilter(createdFilter); } };
+    bindColumnFilterForm(createdFilter, value => {
+      actionCreatedRange = value ? {from: value.from || '', to: value.to || ''} : null;
+      summary.textContent = actionCreatedText(actionCreatedRange);
       page = 0;
       render();
     });
@@ -2673,6 +2709,10 @@ function renderRows() {
       return (a < b ? -1 : a > b ? 1 : 0) * sortDir;
     }
     if (key === 'actionStatus') return (statusRank(x) - statusRank(y)) * sortDir;
+    if (key === 'actionCreated') {  // leads without an action go last
+      const a = x.nextAction?.created_at || '', b = y.nextAction?.created_at || '';
+      return !a || !b ? Number(!a) - Number(!b) : (a < b ? -1 : a > b ? 1 : 0) * sortDir;
+    }
     if (key === 'confidence') {  // the sort uses the average
       const a = scoresOf(x.nextAction).avg, b = scoresOf(y.nextAction).avg;
       return a == null || b == null ? Number(a == null) - Number(b == null) : (a - b) * sortDir;
@@ -2713,6 +2753,7 @@ function activeFilters(f = currentFilters()) {
     s.typeIn || s.typeOut ? `Next action type: ${names(ACTION_TYPE_FILTERS, 'typeIn', 'typeOut')}` : '',
     s.statusIn || s.statusOut ? `Next action status: ${names(ACTION_STATUS_FILTERS, 'statusIn', 'statusOut')}` : '',
     s.score ? `Confidence: ${scoreFilterText(s.score)}` : '',
+    s.actionFrom || s.actionTo ? `Next action created: ${actionCreatedText({from: s.actionFrom, to: s.actionTo})}` : '',
     s.locationsIn || s.locationsOut ? `Location: ${[...(s.locationsIn || []).map(locationLabel), ...(s.locationsOut || []).map(c => `not ${locationLabel(c)}`)].join(', ')}` : '',
     s.leadLast ? 'Lead wrote last' : '',
     s.usLast ? 'We wrote last' : ''
