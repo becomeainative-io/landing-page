@@ -534,12 +534,14 @@ document.addEventListener('click', e => {
 resetHealth();
 
 /* ---------- read the database ---------- */
-// Request the next page only after a full page. Each request can recalculate the view.
+// The first page goes alone, so a small table needs one request. After a full first page, the next pages go
+// in groups of PARALLEL_PAGES at the same time. Each request recalculates the view, so the group is small
+// (Vadym, 13 Dec 2026: the lead list of 24 pages took 40 s one page after the other).
 const REST_PAGE = 1000;
+const PARALLEL_PAGES = 4;
 async function readAll(view, select, order, filter) {
   const version = authVersion;
-  const out = [];
-  for (let from = 0; ; from += REST_PAGE) {
+  const page = async from => {
     if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
     let q = sb.from(view).select(select).range(from, from + REST_PAGE - 1);
     if (filter) q = filter(q);
@@ -547,8 +549,16 @@ async function readAll(view, select, order, filter) {
     const {data, error} = await timed(`${view}, rows ${from}-${from + REST_PAGE - 1}`, q);
     if (error) throw dbError(error);
     if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
-    out.push(...data);
-    if (data.length < REST_PAGE) return out;
+    return data;
+  };
+  const out = await page(0);
+  if (out.length < REST_PAGE) return out;
+  for (let from = REST_PAGE; ; from += REST_PAGE * PARALLEL_PAGES) {
+    const pages = await Promise.all(Array.from({length: PARALLEL_PAGES}, (_, i) => page(from + i * REST_PAGE)));
+    for (const data of pages) {
+      out.push(...data);
+      if (data.length < REST_PAGE) return out;
+    }
   }
 }
 function dbError(e) {
