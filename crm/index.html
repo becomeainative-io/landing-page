@@ -158,6 +158,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--pen);outline-off
 .wrap{border:1px solid var(--rule);overflow-x:auto}
 table{border-collapse:collapse;width:100%;min-width:1000px}
 .lead-cell{min-width:240px}
+.note-text{white-space:pre-wrap;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 .co{font-size:14px}
 .nowrap{white-space:nowrap}
 .cols .lbl{font:12px "IBM Plex Mono",monospace;color:var(--muted)}
@@ -415,6 +416,8 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {db: {schema
 const STOP = 'bain:stop';
 // bain:pause stops the person for a time. The workflows treat it as bain:stop (bain-pause.sql, 7 Dec 2026).
 const PAUSE = 'bain:pause';
+// bain:personal_meeting: the team met the person face to face. The workflows treat it as bain:pause (bain-personal-meeting.sql, 14 Dec 2026).
+const MEETING = 'bain:personal_meeting';
 let FUNNEL = [], STAGE_NAMES = {}, TAG_WEIGHT = new Map();
 function setBainStages(definitions) {
   FUNNEL = definitions.filter(t => t.scope === 'bain' && t.weight != null)
@@ -438,6 +441,17 @@ const ACTION_STATUS_FILTERS = [['proposed', 'Proposed'], ['approved', 'Approved'
 const ACTION_NAMES = {send_message: 'Send message', wait: 'Wait', human_review: 'Human review'};
 const ACTION_COLUMNS = 'id,person_id,type,status,due_at,text,reason,created_by,created_at';
 let nextActions = new Map();
+// The notes of each person (crm.notes), newest first. The Notes column and the Notes tab show them.
+let notesByPerson = new Map();
+const NOTE_COLUMNS = 'id,person_id,author,text,created_at';
+function groupNotes(rows) {
+  const map = new Map();
+  for (const n of [...rows].sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '') || b.id - a.id)) {
+    if (!map.has(n.person_id)) map.set(n.person_id, []);
+    map.get(n.person_id).push(n);
+  }
+  return map;
+}
 // The selected options of the Tags and Next Action column filters. An empty selection shows all leads.
 // A lead shows when it agrees with one or more of the selected options.
 // The excluded options hide each lead that agrees with one or more of them. An option is in one set or in no set.
@@ -1767,8 +1781,11 @@ function toLead(r) {
 }
 function toBainLead(r) {
   const l = toLead(r);
-  l.stopped = l.tags.includes(STOP) || l.tags.includes(PAUSE);
-  l.paused = l.tags.includes(PAUSE) && !l.tags.includes(STOP);
+  l.stopped = l.tags.includes(STOP) || l.tags.includes(PAUSE) || l.tags.includes(MEETING);
+  l.paused = (l.tags.includes(PAUSE) || l.tags.includes(MEETING)) && !l.tags.includes(STOP);
+  l.notes = l.personId != null ? notesByPerson.get(l.personId) || [] : [];
+  l.notesAt = l.notes[0]?.created_at || '';
+  l.hay += ' ' + [l.personId ?? '', ...l.notes.map(n => n.text)].join(' ').toLowerCase();
   l.nextAction = l.personId != null ? nextActions.get(l.personId) || null : null;
   l.nextDue = l.nextAction?.due_at || '';
   // crm.people.owner (people-owner.sql): the account with the most recent conversation, where the lead is a connection.
@@ -1794,7 +1811,7 @@ async function loadAll() {
   };
   let hasDirectory = true;
   const tagRead = checkedRead('Tag catalog', 'tags', 'tag,scope,weight,description', ['tag']);
-  const [rows, runs, accounts, tagDefinitions, actions, ownerRows] = await Promise.all([
+  const [rows, runs, accounts, tagDefinitions, actions, ownerRows, noteRows] = await Promise.all([
     checkedRead('Lead list', 'crm_bain_leads', BAIN_COLUMNS, ['person_id']).catch(e => {
       if (e.code !== 'PGRST205' && e.code !== '42P01') throw e;
       hasDirectory = false;
@@ -1808,7 +1825,8 @@ async function loadAll() {
     tagRead.then(definitions => {
       const tags = definitions.filter(t => t.scope === 'bain').map(t => t.tag);
       return tags.length ? readAll('people', 'id,owner', ['id'], q => q.overlaps('tags', tags)) : [];
-    }).catch(() => [])
+    }).catch(() => []),
+    readAll('notes', NOTE_COLUMNS, ['id']).catch(() => [])
   ]);
   if (version !== authVersion) return;
   setHealth('Database', true, `Read at ${new Date().toLocaleTimeString()} in ${Math.round(performance.now() - t0)} ms.`);
@@ -1818,6 +1836,7 @@ async function loadAll() {
   setBainStages(tagDefinitions);
   nextActions = new Map(actions.filter(a => OPEN_ACTION.includes(a.status)).map(a => [a.person_id, a]));
   owners = new Map(ownerRows.map(p => [p.id, p.owner]));
+  notesByPerson = groupNotes(noteRows);
   leads = rows.map(toBainLead).sort((a, b) => a.name.localeCompare(b.name));
   directoryAvailable = hasDirectory;
   $('country-filter').hidden = !hasDirectory || listScope !== 'all';  // the lead table has the Location column filter
@@ -2055,7 +2074,7 @@ function queueContactSearch(delay = 0) {
       if (error) throw dbError(error);
       contactRows = data.rows.map(r => {
         const contact = toBainLead(r);
-        contact.stopped ||= contact.bainTags.includes(STOP) || contact.bainTags.includes(PAUSE);
+        contact.stopped ||= contact.bainTags.includes(STOP) || contact.bainTags.includes(PAUSE) || contact.bainTags.includes(MEETING);
         contact.paused = contact.stopped && !contact.tags.includes(STOP) && !contact.bainTags.includes(STOP);
         return contact;
       });
@@ -2362,18 +2381,25 @@ async function setApproval(id, approve, button) {
 }
 
 /* ---------- configurable columns ---------- */
+// The Notes column: the number of notes and the start of the newest note. The Notes tab of the card shows all notes.
+function notesCell(l) {
+  const notes = l.notes || [];
+  if (!notes.length) return '<td><span class="dim">-</span></td>';
+  const n = notes[0];
+  return `<td title="${esc(n.text)}"><div class="mono nowrap">${notes.length} · ${esc(day(n.created_at))}</div><div class="sub">${esc(trunc(n.text, 120))}</div></td>`;
+}
 const COLUMNS = [
-  {k: 'name', title: 'Lead', on: true, td: l => `<td class="lead-cell"><div class="nm">${esc(l.name)}</div>${l.company ? `<div class="co">${esc(l.company)}</div>` : ''}<div class="sub">${esc(l.headline)}</div></td>`},
-  {k: 'plainId', title: 'LinkedIn Plain ID', on: true, td: l => `<td class="mono nowrap">${l.plainId !== '' ? esc(l.plainId) : '<span class="dim">none</span>'}</td>`},
+  {k: 'name', title: 'Lead', on: true, td: l => `<td class="lead-cell"><div class="nm">${esc(l.name)}</div>${l.company ? `<div class="co">${esc(l.company)}</div>` : ''}<div class="sub">${esc(l.headline)}</div><div class="sub mono">ID ${l.personId != null ? esc(l.personId) : 'none'}</div></td>`},
   {k: 'owner', title: 'Owner', on: true, td: l => `<td>${esc(l.owner)}</td>`},
+  {k: 'notes', title: 'Notes', on: true, td: l => notesCell(l)},
   {k: 'location', title: 'Location', on: true, td: l => `<td>${esc(l.location)}</td>`},
   {k: 'label', title: 'Label', on: false, td: l => `<td><span class="tag">${esc(l.label)}</span></td>`},
   {k: 'connected', title: 'Connected', on: true, td: l => `<td class="mono nowrap">${l.connected ? esc(day(l.connected)) : '<span class="dim">-</span>'}</td>`},
   {k: 'tags', title: 'Tags', on: true, td: l => `<td>${tagsCell(l)}</td>`},
-  {k: 'nextAction', title: 'Next action type', on: true, td: l => `<td>${nextActionCell(l)}</td>`},
-  {k: 'actionStatus', title: 'Next action status', on: true, td: l => `<td>${actionStatusCell(l.nextAction)}</td>`},
   {k: 'actionCreated', title: 'Next action created (UTC)', on: true, td: l => `<td class="mono nowrap">${l.nextAction?.created_at ? esc(time16(l.nextAction.created_at)) : '<span class="dim">-</span>'}</td>`},
+  {k: 'actionStatus', title: 'Next action status', on: true, td: l => `<td>${actionStatusCell(l.nextAction)}</td>`},
   {k: 'confidence', title: 'Confidence', on: true, td: l => scoreCell(l.nextAction)},
+  {k: 'nextAction', title: 'Next action', on: true, td: l => `<td>${nextActionCell(l)}</td>`},
   {k: 'leadAt', title: 'Last from lead', on: true, td: l => `<td>${leadCell(l)}</td>`},
   {k: 'usAt', title: 'Last from us', on: true, td: l => `<td>${usCell(l)}</td>`}
 ];
@@ -2397,7 +2423,7 @@ function renderColumnPicker() {
 function renderHead() {
   const headFilter = {
     tags: colFilterHtml('f-stage', 'Filter by tag', colFilterBody(true)),
-    nextAction: colFilterHtml('f-action', 'Filter by next action type'),
+    nextAction: colFilterHtml('f-action', 'Filter by next action'),
     actionStatus: colFilterHtml('f-astatus', 'Filter by next action status'),
     location: colFilterHtml('f-location', 'Filter by location. Type a country or a city, then Select all', colFilterBody(true)),
     confidence: colFilterHtml('f-confidence', 'Filter by average, model and judge scores', scoreFilterForm(confidenceSelection)),
@@ -2410,7 +2436,7 @@ function renderHead() {
   }).join('');
   $('head').querySelectorAll('th[data-k]').forEach(th => th.onclick = () => {
     const k = th.dataset.k;
-    sortDir = sortKey === k ? -sortDir : (['last', 'leadAt', 'usAt', 'tags', 'confidence', 'actionCreated'].includes(k) ? -1 : 1);
+    sortDir = sortKey === k ? -sortDir : (['last', 'leadAt', 'usAt', 'tags', 'notes', 'confidence', 'actionCreated'].includes(k) ? -1 : 1);
     sortKey = k;
     $('head').querySelector('th[aria-sort]')?.removeAttribute('aria-sort');
     th.setAttribute('aria-sort', sortDir === 1 ? 'ascending' : 'descending');
@@ -2475,7 +2501,7 @@ function renderHead() {
 // Each option has three states: not used, include (check) and exclude (cross) (Vadym, 10 Dec 2026).
 const COL_FILTERS = {
   'f-stage': {selection: stageSelection, exclusion: stageExclusion, options: tagOptions, name: 'Tags'},
-  'f-action': {selection: actionSelection, exclusion: actionExclusion, options: () => byName(ACTION_TYPE_FILTERS), name: 'Next action type'},
+  'f-action': {selection: actionSelection, exclusion: actionExclusion, options: () => byName(ACTION_TYPE_FILTERS), name: 'Next action'},
   'f-astatus': {selection: actionStatusSelection, exclusion: actionStatusExclusion, options: () => byName(ACTION_STATUS_FILTERS), name: 'Next action status'},
   'f-location': {selection: locationSelection, exclusion: locationExclusion, options: () => valueOptions(l => [l.location], locationLabel, locationSelection, locationExclusion), name: 'Location'}
 };
@@ -2710,7 +2736,7 @@ function renderPager(total, index, unit, goToPage) {
   });
 }
 function renderRows() {
-  const key = {tags: 'stageWeight'}[sortKey] || sortKey;
+  const key = {tags: 'stageWeight', notes: 'notesAt'}[sortKey] || sortKey;
   const statusRank = l => { const i = ACTION_STATUS_FILTERS.findIndex(([k]) => k === (l.nextAction?.status || 'none')); return i < 0 ? 99 : i; };
   const list = filtered().sort((x, y) => {
     // Next action type: by type, then by date. Next action status: by the order proposed, approved, retry, sending, none.
@@ -2910,6 +2936,8 @@ function tagsSection(l) {
 
 function showPersonHistory(card, message = '') {
   const l = card.lead;
+  document.querySelector('.pane[data-pane="notes"]').innerHTML = notesSection(l);
+  document.querySelector('.tabs [data-tab="notes"]').textContent = l.notesError ? 'Notes' : `Notes (${l.notes.length})`;
   document.querySelector('.pane[data-pane="tags"]').innerHTML = tagsSection(l);
   document.querySelector('.pane[data-pane="events"]').innerHTML = eventsSection(l);
   document.querySelector('.pane[data-pane="actions"]').innerHTML = actionsSection(l);
@@ -2959,6 +2987,16 @@ async function saveBainTag(card, form) {
     const refreshFailed = row.status === 'rejected' || row.value.error || history.status === 'rejected';
     showPersonHistory(card, refreshFailed ? 'BAIN tag saved. Select Reload to update the CRM.' : message);
   }
+}
+// The Notes tab: all notes of the person from crm.notes, newest first. For example, the report of a personal meeting.
+function notesSection(l) {
+  if (l.notesError) return `<div class="sec" role="alert">Notes not read: ${esc(l.notesError)}</div>`;
+  const notes = l.notes || [];
+  if (!notes.length) return '<div class="sec"><div class="h">NOTES (0)</div><p class="dim">No notes for this person.</p></div>';
+  return `<div class="sec"><div class="h">NOTES (${notes.length}), newest first</div>${notes.map(n =>
+    `<article class="person-event"><div class="person-tag-head"><span class="tag pen">${esc(n.author)}</span>
+      <span class="mono">${esc(eventTime(n.created_at))}</span><span class="mono">#${esc(n.id)}</span></div>
+      <div class="note-text">${esc(n.text)}</div></article>`).join('')}</div>`;
 }
 function eventTime(value) {
   const d = new Date(value);
@@ -3039,16 +3077,20 @@ async function loadPersonHistory(l) {
     ]);
     if (person.error) throw dbError(person.error);
     const record = person.data[0] || null;
-    const [events, actions] = await Promise.all([
+    const [events, actions, notes] = await Promise.all([
       record ? readPersonEvents(record.id) : [],
       record ? readAll('next_actions', ACTION_COLUMNS, ['id'], q => q.eq('person_id', record.id))
-        .then(data => ({data: data.reverse()}), error => ({error})) : {data: []}
+        .then(data => ({data: data.reverse()}), error => ({error})) : {data: []},
+      record ? readAll('notes', NOTE_COLUMNS, ['id'], q => q.eq('person_id', record.id)).then(data => ({data}), error => ({error})) : {data: []}
     ]);
     if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
     if (record) l.owner = record.owner || NO_OWNER;
     l.personRecord = record; l.tagDefinitions = tags; l.eventDefinitions = types; l.personEvents = events;
     // An error of the actions does not hide the tags and the events.
     l.personActions = actions.error ? [] : actions.data; l.actionsError = actions.error ? dbError(actions.error).message : '';
+    if (notes.error) l.notesError = dbError(notes.error).message;
+    else { l.notesError = ''; l.notes = groupNotes(notes.data).get(record?.id) || []; l.notesAt = l.notes[0]?.created_at || ''; }
+    if (!l.notes) l.notes = [];
   })();
   try { await l.history; } catch (e) { l.history = null; throw e; }
 }
@@ -3094,7 +3136,7 @@ function openLead(id, known) {
   const card = activeCard = {lead: l};
   current = id;
   const initials = l.name.split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase();
-  const tabs = [['conv', l.messageCount == null ? 'Conversation' : `Conversation (${l.messageCount})`], ['profile', 'Profile'], ['forms', 'Tally forms'], ['tags', 'Tags'], ['actions', 'Actions'], ['events', 'Events']];
+  const tabs = [['conv', l.messageCount == null ? 'Conversation' : `Conversation (${l.messageCount})`], ['notes', l.notes ? `Notes (${l.notes.length})` : 'Notes'], ['profile', 'Profile'], ['forms', 'Tally forms'], ['tags', 'Tags'], ['actions', 'Actions'], ['events', 'Events']];
   const loading = '<div class="sec dim">Reading the database…</div>';
   $('detail').innerHTML = `
     <div class="top">
@@ -3104,6 +3146,7 @@ function openLead(id, known) {
       <div class="tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-tab="${k}">${esc(t)}</button>`).join('')}</div>
     </div>
     <div class="pane" data-pane="conv">${loading}</div>
+    <div class="pane" data-pane="notes">${loading}</div>
     <div class="pane" data-pane="profile">${loading}</div>
     <div class="pane" data-pane="forms">${loading}</div>
     <div class="pane" data-pane="tags">${loading}</div>
@@ -3132,7 +3175,7 @@ function openLead(id, known) {
     if (l.member) document.querySelector('.pane[data-pane="profile"]').innerHTML = profileSection(l);
   }).catch(e => {
     if (activeCard !== card) return;
-    for (const key of ['tags', 'actions', 'events']) document.querySelector(`.pane[data-pane="${key}"]`).innerHTML =
+    for (const key of ['notes', 'tags', 'actions', 'events']) document.querySelector(`.pane[data-pane="${key}"]`).innerHTML =
       `<div class="sec" role="alert">Not read: ${esc(e.message)}</div>`;
   });
 }
