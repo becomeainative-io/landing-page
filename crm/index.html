@@ -2617,12 +2617,14 @@ const DEFAULT_PRESETS = [
   // All leads with a human review as the next action, and all proposed messages (Vadym, 12 Dec 2026).
   // "Send message, proposed" replaces the preset "Proposed" (all proposed actions of all types).
   {name: 'Human review', filters: {typeIn: ['human_review']}},
-  {name: 'Send message, proposed', filters: {typeIn: ['send_message'], statusIn: ['proposed']}}
+  {name: 'Send message, proposed', filters: {typeIn: ['send_message'], statusIn: ['proposed']}},
+  // All approved messages that wait for bain send approved messages, also the automatic retries (Vadym, 15 Dec 2026).
+  {name: 'Send message, approved', filters: {typeIn: ['send_message'], statusIn: SEND_ACTION}}
 ];
 // Default presets that came after the first version. A browser with saved presets gets each of them one time.
 // If you delete such a preset, it does not come back.
 const PRESETS_ADDED_KEY = 'bain-crm2-presets-added';
-const ADDED_PRESETS = ['Human review', 'Send message, proposed'];
+const ADDED_PRESETS = ['Human review', 'Send message, proposed', 'Send message, approved'];
 let presets = DEFAULT_PRESETS;
 try {
   const saved = JSON.parse(localStorage.getItem(PRESETS_KEY));
