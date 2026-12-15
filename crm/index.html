@@ -158,6 +158,8 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--pen);outline-off
 .wrap{border:1px solid var(--rule);overflow-x:auto}
 table{border-collapse:collapse;width:100%;min-width:1000px}
 .lead-cell{min-width:240px}
+/* The button Copy under the name of the lead: the name and the person ID, for an AI agent (Vadym, 15 Dec 2026). */
+.copy-lead{display:block;margin:4px 0;padding:2px 8px;font-size:12px}
 .note-text{white-space:pre-wrap;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 .co{font-size:14px}
 .nowrap{white-space:nowrap}
@@ -2269,6 +2271,17 @@ document.addEventListener('click', e => {
   }
   else openEditor(Number(b.dataset.edit), b);
 }, true);
+// The button Copy in the column Lead copies "<name> (person ID <id>)". The capture phase stops the click
+// before the table row opens the card (Vadym, 15 Dec 2026).
+document.addEventListener('click', async e => {
+  const b = e.target.closest?.('[data-copy-lead]');
+  if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  const text = `${b.dataset.name || ''} (person ID ${b.dataset.copyLead})`.trim();
+  try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
+  catch (err) { prompt('Copy the name and the ID:', text); }
+  setTimeout(() => { b.textContent = 'Copy'; }, 1500);
+}, true);
 // The action from the open card, else from the table.
 function findAction(id) {
   const l = activeCard?.lead;
@@ -2389,7 +2402,7 @@ function notesCell(l) {
   return `<td title="${esc(n.text)}"><div class="mono nowrap">${notes.length} · ${esc(day(n.created_at))}</div><div class="sub">${esc(trunc(n.text, 120))}</div></td>`;
 }
 const COLUMNS = [
-  {k: 'name', title: 'Lead', on: true, td: l => `<td class="lead-cell"><div class="nm">${esc(l.name)}</div>${l.company ? `<div class="co">${esc(l.company)}</div>` : ''}<div class="sub">${esc(l.headline)}</div><div class="sub mono">ID ${l.personId != null ? esc(l.personId) : 'none'}</div></td>`},
+  {k: 'name', title: 'Lead', on: true, td: l => `<td class="lead-cell"><div class="nm">${esc(l.name)}</div>${l.personId != null ? `<button type="button" class="btn copy-lead" data-copy-lead="${esc(l.personId)}" data-name="${esc(l.name)}" title="Copy the name and the person ID">Copy</button>` : ''}${l.company ? `<div class="co">${esc(l.company)}</div>` : ''}<div class="sub">${esc(l.headline)}</div><div class="sub mono">ID ${l.personId != null ? esc(l.personId) : 'none'}</div></td>`},
   {k: 'owner', title: 'Owner', on: true, td: l => `<td>${esc(l.owner)}</td>`},
   {k: 'notes', title: 'Notes', on: true, td: l => notesCell(l)},
   {k: 'location', title: 'Location', on: true, td: l => `<td>${esc(l.location)}</td>`},
