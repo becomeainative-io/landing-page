@@ -416,6 +416,9 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {db: {schema
 /* CRM membership comes from registered BAIN tags in crm_leads. There are no stages: the Tags column
    shows all tags of the lead, the tag with the highest weight first (Vadym, 30 Nov 2026). */
 const STOP = 'bain:stop';
+// gen:stop: do not write to the person at all, about any product. The workflows treat it as bain:stop (gen-stop.sql, 15 Dec 2026).
+const GEN_STOP = 'gen:stop';
+const STOP_TAGS = [STOP, GEN_STOP];
 // bain:pause stops the person for a time. The workflows treat it as bain:stop (bain-pause.sql, 7 Dec 2026).
 const PAUSE = 'bain:pause';
 // bain:personal_meeting: the team met the person face to face. The workflows treat it as bain:pause (bain-personal-meeting.sql, 14 Dec 2026).
@@ -423,13 +426,19 @@ const MEETING = 'bain:personal_meeting';
 // bain:interview_proposed and bain:interview_done: an interview. The workflows treat them as bain:pause (bain-interview.sql, 15 Dec 2026).
 // HOLD_TAGS: the tags that stop the workflows for a time. The person is paused, not stopped.
 const HOLD_TAGS = [PAUSE, MEETING, 'bain:interview_proposed', 'bain:interview_done'];
-let FUNNEL = [], STAGE_NAMES = {}, TAG_WEIGHT = new Map();
+let FUNNEL = [], STAGE_NAMES = {}, TAG_WEIGHT = new Map(), TAG_DESC = new Map();
 function setBainStages(definitions) {
   FUNNEL = definitions.filter(t => t.scope === 'bain' && t.weight != null)
     .sort((a, b) => a.weight - b.weight || a.tag.localeCompare(b.tag)).map(t => [t.tag, t.tag]);
   STAGE_NAMES = Object.fromEntries(FUNNEL);
   TAG_WEIGHT = new Map(definitions.filter(t => t.weight != null).map(t => [t.tag, t.weight]));
+  TAG_DESC = new Map(definitions.map(t => [t.tag, t.description || '']));
 }
+// The tooltip of a tag: its description and its weight from crm.tags (Vadym, 15 Dec 2026).
+const tagTitle = tag => TAG_DESC.has(tag)
+  ? `${TAG_DESC.get(tag) || 'No description.'} Weight: ${TAG_WEIGHT.get(tag) ?? 'none'}.`
+  : 'This tag has no definition in crm.tags.';
+const tagClass = tag => STOP_TAGS.includes(tag) ? 'stop' : tag === PAUSE ? 'pause' : 'pen';
 // A tag without a weight goes after the tags with a weight.
 const tagRank = tag => TAG_WEIGHT.get(tag) ?? -Infinity;
 const sortedTags = tags => [...new Set(tags)].sort((a, b) => (tagRank(b) - tagRank(a)) || a.localeCompare(b));
@@ -1786,8 +1795,8 @@ function toLead(r) {
 }
 function toBainLead(r) {
   const l = toLead(r);
-  l.stopped = l.tags.includes(STOP) || HOLD_TAGS.some(t => l.tags.includes(t));
-  l.paused = HOLD_TAGS.some(t => l.tags.includes(t)) && !l.tags.includes(STOP);
+  l.stopped = STOP_TAGS.some(t => l.tags.includes(t)) || HOLD_TAGS.some(t => l.tags.includes(t));
+  l.paused = HOLD_TAGS.some(t => l.tags.includes(t)) && !STOP_TAGS.some(t => l.tags.includes(t));
   l.notes = l.personId != null ? notesByPerson.get(l.personId) || [] : [];
   l.notesAt = l.notes[0]?.created_at || '';
   l.hay += ' ' + [l.personId ?? '', ...l.notes.map(n => n.text)].join(' ').toLowerCase();
@@ -2079,8 +2088,8 @@ function queueContactSearch(delay = 0) {
       if (error) throw dbError(error);
       contactRows = data.rows.map(r => {
         const contact = toBainLead(r);
-        contact.stopped ||= contact.bainTags.includes(STOP) || HOLD_TAGS.some(t => contact.bainTags.includes(t));
-        contact.paused = contact.stopped && !contact.tags.includes(STOP) && !contact.bainTags.includes(STOP);
+        contact.stopped ||= STOP_TAGS.some(t => contact.tags.includes(t) || contact.bainTags.includes(t)) || HOLD_TAGS.some(t => contact.bainTags.includes(t));
+        contact.paused = contact.stopped && !STOP_TAGS.some(t => contact.tags.includes(t) || contact.bainTags.includes(t));
         return contact;
       });
       $('count').textContent = `${data.total} contacts`;
@@ -2088,7 +2097,7 @@ function queueContactSearch(delay = 0) {
         <td><button type="button" class="btn" data-d="${esc(l.id)}">${esc(l.name)}</button>
         <div class="sub">${esc(l.company || l.headline)}</div></td>
         <td>${esc(countryLabel(l.country))}</td><td>${esc(l.city)}</td><td>${esc(l.account)}</td>
-        <td><div class="tags">${l.bainTags.map(t => `<span class="tag ${t === STOP ? 'stop' : t === PAUSE ? 'pause' : 'pen'}">${esc(t)}</span>`).join('')}</div></td>
+        <td><div class="tags">${l.bainTags.map(t => `<span class="tag ${tagClass(t)}" title="${esc(tagTitle(t))}">${esc(t)}</span>`).join('')}</div></td>
         </tr>`).join('') || '<tr><td colspan="5" class="empty">No contacts match this search.</td></tr>';
       $('rows').querySelectorAll('[data-d]').forEach(b => b.onclick = () => openLead(b.dataset.d));
       renderPager(data.total, contactPage, 'contacts', next => {
@@ -2217,8 +2226,8 @@ function stopBadge(l) {
 function tagsCell(l) {
   const tags = sortedTags(l.tags);
   if (!tags.length) return '<span class="dim">no tags</span>';
-  return `<div class="tags stack">${tags.map(t => `<span class="tag${t === STOP || t === 'stop' ? ' stop' : t === PAUSE ? ' pause' : ' pen'}"
-    title="Weight: ${esc(TAG_WEIGHT.get(t) ?? 'none')}">${esc(t)}</span>`).join('')}</div>`;
+  return `<div class="tags stack">${tags.map(t => `<span class="tag ${tagClass(t)}"
+    title="${esc(tagTitle(t))}">${esc(t)}</span>`).join('')}</div>`;
 }
 // The open action of the person in crm.next_actions: type, status, date, reason, message and the approval button.
 function nextActionCell(l) {
@@ -2516,7 +2525,7 @@ function renderHead() {
 // Each filter has "Select all" and "Unselect all". "Unselect all" removes the filter: the table shows all leads.
 // Each option has three states: not used, include (check) and exclude (cross) (Vadym, 10 Dec 2026).
 const COL_FILTERS = {
-  'f-stage': {selection: stageSelection, exclusion: stageExclusion, options: tagOptions, name: 'Tags'},
+  'f-stage': {selection: stageSelection, exclusion: stageExclusion, options: tagOptions, name: 'Tags', title: tagTitle},
   'f-action': {selection: actionSelection, exclusion: actionExclusion, options: () => byName(ACTION_TYPE_FILTERS), name: 'Next action'},
   'f-astatus': {selection: actionStatusSelection, exclusion: actionStatusExclusion, options: () => byName(ACTION_STATUS_FILTERS), name: 'Next action status'},
   'f-location': {selection: locationSelection, exclusion: locationExclusion, options: () => valueOptions(l => [l.location], locationLabel, locationSelection, locationExclusion), name: 'Location'}
@@ -2564,12 +2573,12 @@ function colFilterHtml(id, title, content) {
 function fillColFilter(id) {
   const box = $(id);
   if (!box) return;
-  const {selection, exclusion, options} = COL_FILTERS[id], list = box.querySelector('.col-filter-options'), opts = options();
+  const {selection, exclusion, options, title} = COL_FILTERS[id], list = box.querySelector('.col-filter-options'), opts = options();
   const keys = opts.map(([k, t, n]) => `${k}\t${t}\t${n ?? ''}`).join('\n');
   if (list.dataset.keys !== keys) {
     list.dataset.keys = keys;
     list.innerHTML = '<p class="tri-hint">Click: &#10003; include, &#10005; exclude, empty: not used</p>' + opts.map(([k, t, n]) =>
-      `<button type="button" class="tri-opt" data-v="${esc(k)}" data-name="${esc(t)}"><span class="tri-box" aria-hidden="true"></span><span class="tri-name">${esc(t)}</span>${
+      `<button type="button" class="tri-opt" data-v="${esc(k)}" data-name="${esc(t)}"${title ? ` title="${esc(title(k))}"` : ''}><span class="tri-box" aria-hidden="true"></span><span class="tri-name">${esc(t)}</span>${
         n != null ? `<span class="dim mono" style="margin-left:auto">${n}</span>` : ''}</button>`).join('');
     searchColFilter(box);
   }
@@ -2616,7 +2625,7 @@ document.addEventListener('keydown', e => {
    The presets replace the funnel of tags. Each preset shows the number of leads of its filters, how many wait for us
    and how many we wait for. The browser keeps the presets (localStorage). Share a set of filters with its link. */
 const PRESETS_KEY = 'bain-crm2-presets';
-const CLOSED_TAGS = ['bain:paid', PAUSE, STOP];
+const CLOSED_TAGS = ['bain:paid', PAUSE, ...STOP_TAGS];
 // The LinkedIn locations of Dubai (Vadym, 12 Dec 2026).
 const DUBAI_LOCATIONS = ['Dubai, Dubai, United Arab Emirates', 'Dubai, United Arab Emirates'];
 const DEFAULT_PRESETS = [
@@ -2625,11 +2634,11 @@ const DEFAULT_PRESETS = [
   {name: 'Research filled', filters: {tagsIn: ['bain:research'], tagsOut: ['bain:quiz', 'bain:applied', ...CLOSED_TAGS]}},
   {name: 'Quiz or applied', filters: {tagsIn: ['bain:quiz', 'bain:applied'], tagsOut: CLOSED_TAGS}},
   {name: 'Paid', filters: {tagsIn: ['bain:paid']}},
-  {name: 'Paused', filters: {tagsIn: [PAUSE], tagsOut: [STOP]}},
-  {name: 'Stopped', filters: {tagsIn: [STOP]}},
+  {name: 'Paused', filters: {tagsIn: [PAUSE], tagsOut: STOP_TAGS}},
+  {name: 'Stopped', filters: {tagsIn: STOP_TAGS}},
   {name: 'Send message, proposed, Avg 80+', filters: {typeIn: ['send_message'], statusIn: ['proposed'], score: {avg_min: '80'}}},
   {name: 'Dubai', filters: {locationsIn: DUBAI_LOCATIONS}},
-  {name: 'Dubai, active', filters: {locationsIn: DUBAI_LOCATIONS, tagsOut: [PAUSE, STOP]}},
+  {name: 'Dubai, active', filters: {locationsIn: DUBAI_LOCATIONS, tagsOut: [PAUSE, ...STOP_TAGS]}},
   // All leads with a human review as the next action, and all proposed messages (Vadym, 12 Dec 2026).
   // "Send message, proposed" replaces the preset "Proposed" (all proposed actions of all types).
   {name: 'Human review', filters: {typeIn: ['human_review']}},
@@ -2935,8 +2944,9 @@ function tagsSection(l) {
   available.sort((a, b) => Number(b.tag === 'bain:lead') - Number(a.tag === 'bain:lead'));
   const editor = available.length ? `<form class="tag-form" id="add-tag">
     <select name="tag" aria-label="BAIN tag" required><option value="">Select a BAIN tag</option>${available.map(t =>
-      `<option value="${esc(t.tag)}">${esc(t.tag)}</option>`).join('')}</select>
-    <button class="btn primary" type="submit">Add BAIN tag</button></form>` : '';
+      `<option value="${esc(t.tag)}" title="${esc(t.description || '')}">${esc(t.tag)}</option>`).join('')}</select>
+    <button class="btn primary" type="submit">Add BAIN tag</button>
+    <p class="dim" id="add-tag-desc" style="flex-basis:100%;margin:0" hidden></p></form>` : '';
   const tags = [...new Set(assigned)].sort((a, b) => {
     const x = definitions.get(a), y = definitions.get(b);
     return (x?.scope || '').localeCompare(y?.scope || '') || (y?.weight ?? -1) - (x?.weight ?? -1) || a.localeCompare(b);
@@ -2945,7 +2955,7 @@ function tagsSection(l) {
     <p id="tag-save-status" role="status" hidden></p>
     ${tags.length ? '' : '<p class="dim">No tags assigned to this person.</p>'}${tags.map(tag => {
     const def = definitions.get(tag);
-    return `<article class="person-tag"><div class="person-tag-head"><span class="tag pen">${esc(tag)}</span>
+    return `<article class="person-tag"><div class="person-tag-head"><span class="tag ${tagClass(tag)}" title="${esc(def?.description || 'This tag has no definition in crm.tags.')}">${esc(tag)}</span>
       ${def ? `<span class="mono">Scope: ${esc(def.scope)}</span><span class="mono">Weight: ${esc(def.weight ?? 'None')}</span>`
         : '<span class="mono">No catalog definition</span>'}</div>
       <p>${esc(def?.description || 'This tag has no definition in the current catalog.')}</p></article>`;
@@ -2964,7 +2974,15 @@ function showPersonHistory(card, message = '') {
   document.querySelector('.tabs [data-tab="tags"]').textContent = `Tags (${new Set(l.personRecord?.tags || []).size})`;
   document.querySelector('.tabs [data-tab="events"]').textContent = `Events (${l.personEvents.length})`;
   const form = $('add-tag');
-  if (form) form.onsubmit = e => { e.preventDefault(); void saveBainTag(card, form); };
+  if (form) {
+    form.onsubmit = e => { e.preventDefault(); void saveBainTag(card, form); };
+    // The description of the selected tag shows under the list (Vadym, 15 Dec 2026).
+    form.elements.tag.onchange = () => {
+      const def = l.tagDefinitions.find(t => t.tag === form.elements.tag.value), desc = $('add-tag-desc');
+      desc.hidden = !def;
+      desc.textContent = def?.description || '';
+    };
+  }
   if (message) {
     $('tag-save-status').hidden = false;
     $('tag-save-status').textContent = message;
