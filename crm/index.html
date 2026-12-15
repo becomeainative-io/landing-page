@@ -420,6 +420,9 @@ const STOP = 'bain:stop';
 const PAUSE = 'bain:pause';
 // bain:personal_meeting: the team met the person face to face. The workflows treat it as bain:pause (bain-personal-meeting.sql, 14 Dec 2026).
 const MEETING = 'bain:personal_meeting';
+// bain:interview_proposed and bain:interview_done: an interview. The workflows treat them as bain:pause (bain-interview.sql, 15 Dec 2026).
+// HOLD_TAGS: the tags that stop the workflows for a time. The person is paused, not stopped.
+const HOLD_TAGS = [PAUSE, MEETING, 'bain:interview_proposed', 'bain:interview_done'];
 let FUNNEL = [], STAGE_NAMES = {}, TAG_WEIGHT = new Map();
 function setBainStages(definitions) {
   FUNNEL = definitions.filter(t => t.scope === 'bain' && t.weight != null)
@@ -1783,8 +1786,8 @@ function toLead(r) {
 }
 function toBainLead(r) {
   const l = toLead(r);
-  l.stopped = l.tags.includes(STOP) || l.tags.includes(PAUSE) || l.tags.includes(MEETING);
-  l.paused = (l.tags.includes(PAUSE) || l.tags.includes(MEETING)) && !l.tags.includes(STOP);
+  l.stopped = l.tags.includes(STOP) || HOLD_TAGS.some(t => l.tags.includes(t));
+  l.paused = HOLD_TAGS.some(t => l.tags.includes(t)) && !l.tags.includes(STOP);
   l.notes = l.personId != null ? notesByPerson.get(l.personId) || [] : [];
   l.notesAt = l.notes[0]?.created_at || '';
   l.hay += ' ' + [l.personId ?? '', ...l.notes.map(n => n.text)].join(' ').toLowerCase();
@@ -2076,7 +2079,7 @@ function queueContactSearch(delay = 0) {
       if (error) throw dbError(error);
       contactRows = data.rows.map(r => {
         const contact = toBainLead(r);
-        contact.stopped ||= contact.bainTags.includes(STOP) || contact.bainTags.includes(PAUSE) || contact.bainTags.includes(MEETING);
+        contact.stopped ||= contact.bainTags.includes(STOP) || HOLD_TAGS.some(t => contact.bainTags.includes(t));
         contact.paused = contact.stopped && !contact.tags.includes(STOP) && !contact.bainTags.includes(STOP);
         return contact;
       });
