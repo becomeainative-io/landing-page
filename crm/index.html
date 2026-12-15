@@ -171,23 +171,33 @@ th{font:12px "IBM Plex Mono",monospace;color:var(--muted);font-weight:400;backgr
 .confidence-sort{border:0;background:transparent;color:inherit;padding:0;font:inherit}
 [aria-sort=ascending]>.confidence-sort::after{content:" ↑"}
 [aria-sort=descending]>.confidence-sort::after{content:" ↓"}
-/* Column filters with checkboxes (Tags, Location, Next Action). The panel is fixed, so that the scroll box of the table does not cut it. */
-.col-filter{display:inline-block;margin-left:6px;vertical-align:middle}
+/* Column filters. Each column of the lead table has a filter. The button in the header opens the filter
+   in a full-screen modal window, with search, checkboxes and forms (Vadym, 15 Dec 2026). */
+.col-filter{display:block;margin-top:4px}
 .col-filter summary{list-style:none;display:block;min-width:62px;max-width:140px;padding:2px 20px 2px 6px;border:1px solid var(--rule-strong);background:var(--paper);color:var(--ink);font:12px "IBM Plex Mono",monospace;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;position:relative}
 .col-filter summary::-webkit-details-marker{display:none}
 .col-filter summary::after{content:"\25BE";position:absolute;right:6px;top:2px}
 .col-filter summary:focus-visible,.col-filter[open] summary{outline:2px solid var(--pen);outline-offset:-1px}
-.col-filter-panel{position:fixed;z-index:20;width:min(280px,calc(100vw - 32px));max-height:min(360px,60vh);overflow:auto;background:var(--paper);border:1px solid var(--rule-strong);padding:8px;cursor:default;white-space:normal;color:var(--ink);font:13px "IBM Plex Mono",monospace}
-.col-filter-actions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
-.col-filter-panel label{display:flex;align-items:center;gap:8px;padding:4px;cursor:pointer}
+dialog.col-filter-panel{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;overflow:auto;overscroll-behavior:contain;background:var(--paper);cursor:default;white-space:normal;text-align:left;color:var(--ink);font:14px "IBM Plex Mono",monospace}
+dialog.col-filter-panel::backdrop{background:rgba(0,0,0,.35)}
+.col-filter-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px clamp(16px,4vw,48px);border-bottom:1px solid var(--rule);background:var(--paper)}
+.col-filter-head h2{margin:0;font-size:clamp(20px,3vw,28px);letter-spacing:-.03em;color:var(--ink)}
+.col-filter-head .dim{display:block;font-size:13px;font-weight:400;letter-spacing:0;margin-top:2px}
+.col-filter-body{padding:16px clamp(16px,4vw,48px) 48px}
+.col-filter-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.col-filter-panel label{display:flex;align-items:center;gap:8px;padding:6px 4px;cursor:pointer}
+.col-filter-options{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:2px 24px}
+.col-filter-options .tri-hint{grid-column:1/-1}
+.col-filter-panel .activity-filter-form{max-width:560px}
+.col-filter-panel .activity-filter-form input{padding:10px;font-size:15px}
 /* Options with three states (Tags, Next Action): empty = not used, check = include, cross = exclude. */
 .score-filter-row{display:grid;grid-template-columns:1fr 1fr;gap:4px 6px;margin-bottom:8px}
 .score-filter-row>span{grid-column:1/-1;font-weight:600}
 .score-cell div{line-height:1.35}
-.col-filter-search{width:100%;margin-bottom:6px;padding:4px 6px;border:1px solid var(--rule-strong);font:inherit}
+.col-filter-search{width:100%;max-width:560px;margin-bottom:12px;padding:10px 12px;border:1px solid var(--rule-strong);font:inherit;font-size:16px}
 .tri-opt[hidden]{display:none}
 .tri-hint{margin:0 0 6px;color:var(--muted);font-size:12px}
-.tri-opt{display:flex;align-items:center;gap:8px;width:100%;padding:4px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.tri-opt{display:flex;align-items:center;gap:8px;width:100%;padding:8px 6px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .tri-opt:hover{background:var(--desk)}
 .tri-opt:focus-visible{outline:2px solid var(--pen);outline-offset:-2px}
 .tri-box{flex:none;display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border:1px solid var(--rule-strong);font-size:11px;line-height:1}
@@ -378,16 +388,10 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
           <div id="country-options"></div>
         </div>
       </details>
-      <select id="f-account" aria-label="Owner"><option value="">All owners</option></select>
-      <select id="f-label"><option value="">All labels</option></select>
+      <!-- Owner, Label, "Lead replied", "Lead wrote last" and "We wrote last" are column filters of the table since 15 Dec 2026. -->
       <select id="f-status" title="Show the leads with the tag bain:stop, with the tag bain:pause, or with neither">
         <option value="">All statuses</option><option value="not-stop">Not stopped or paused</option><option value="pause">Pause</option><option value="stop">Stop</option>
       </select>
-      <select id="f-replied" aria-label="Lead replied">
-        <option value="">Replied or not</option><option value="no">Lead never replied</option><option value="yes">Lead replied</option>
-      </select>
-      <label class="chip" id="reply-filter"><input type="checkbox" id="f-reply"> Lead wrote last</label>
-      <label class="chip" id="us-filter"><input type="checkbox" id="f-us"> We wrote last</label>
       <span class="count mono" id="count" role="status"></span>
     </div>
     <div class="filters cols" id="cols"></div>
@@ -478,6 +482,26 @@ const actionStatusExclusion = new Set();
 // The Location column: the LinkedIn location of crm_leads, without changes. It replaces Country and City (Vadym, 12 Dec 2026).
 const locationSelection = new Set();
 const locationExclusion = new Set();
+// The column filters Owner, Label, Notes, Last from lead and Last from us (Vadym, 15 Dec 2026).
+// They replace the filters above the table: Owner, Label, Lead replied, Lead wrote last, We wrote last.
+const ownerSelection = new Set(), ownerExclusion = new Set();
+const labelSelection = new Set(), labelExclusion = new Set();
+const notesSelection = new Set(), notesExclusion = new Set();
+const leadMsgSelection = new Set(), leadMsgExclusion = new Set();
+const usMsgSelection = new Set(), usMsgExclusion = new Set();
+// The Lead column: a text that the name, the company, the headline or the person ID contains.
+let nameFilter = '';
+// The Connected column: a period of days, both days included.
+let connectedRange = null;
+const NOTES_NAMES = {yes: 'Has notes', no: 'No notes'};
+const LEAD_MSG_NAMES = {replied: 'Lead replied', never: 'Lead never replied', last: 'Lead wrote last (waits for us)'};
+const US_MSG_NAMES = {wrote: 'We wrote', never: 'We never wrote', last: 'We wrote last (waits for lead)'};
+// The option keys of one lead. A lead can agree with more than one option.
+const notesKeys = l => [l.notes?.length ? 'yes' : 'no'];
+const labelKeys = l => l.label ? l.label.split(', ') : [''];
+const leadMsgKeys = l => [l.replied ? 'replied' : 'never', ...(l.leadLast ? ['last'] : [])];
+const usMsgKeys = l => [l.usMsg ? 'wrote' : 'never', ...(l.usLast ? ['last'] : [])];
+const nameHay = l => [l.name, l.company, l.headline, l.personId ?? ''].join(' ').toLowerCase();
 let confidenceSelection = null;
 // The period in which the next action was created: {from, to} as YYYY-MM-DD in UTC, or null (Vadym, 13 Dec 2026).
 let actionCreatedRange = null;
@@ -675,9 +699,9 @@ function scoreFilterOk(action, value) {
 }
 // The filter of the column "Next action created (UTC)": a period of days, both days included (Vadym, 13 Dec 2026).
 // A lead without an open next action does not match a period.
-function actionCreatedForm(value) {
+function actionCreatedForm(value, heading = 'Created') {
   const input = (name, title) => `<label>${title}<input name="${name}" type="date" value="${esc(value?.[name])}"></label>`;
-  return `<form class="activity-filter-form"><div class="score-filter-row"><span>Created</span>${input('from', 'From')}${input('to', 'To')}</div>
+  return `<form class="activity-filter-form"><div class="score-filter-row"><span>${esc(heading)}</span>${input('from', 'From')}${input('to', 'To')}</div>
     <div class="col-filter-actions"><button class="btn" type="submit">Apply</button>
     <button class="btn" type="button" data-clear-filter>Clear</button></div></form>`;
 }
@@ -686,9 +710,11 @@ function actionCreatedText(value) {
   if (value.from && value.to) return value.from === value.to ? value.from : `${value.from} to ${value.to}`;
   return value.from ? `from ${value.from}` : `to ${value.to}`;
 }
-function actionCreatedOk(action, from, to) {
+function actionCreatedOk(action, from, to) { return dayInRange(action?.created_at, from, to); }
+// A date without a value does not match a period.
+function dayInRange(value, from, to) {
   if (!from && !to) return true;
-  const d = day(action?.created_at);
+  const d = value ? day(value) : '';
   return !!d && (!from || d >= from) && (!to || d <= to);
 }
 function judgeCell(row) {
@@ -1542,7 +1568,6 @@ function renderActivityHead() {
     const options = kind === 'options' ? activityOptions(source, key, state) : [];
     const filterLabel = value => kind === 'score' ? confidenceRangeText(value) : activityFilterSummary(value, options);
     summary.textContent = filterLabel(state.filters[key]);
-    box.ontoggle = () => { if (box.open) { closeColFilters(box); placeColFilter(box); } };
     const apply = value => {
       if (value == null) delete state.filters[key];
       else state.filters[key] = value;
@@ -1869,7 +1894,6 @@ async function loadAll() {
   else if (Object.hasOwn(ACTIVITY, reportSource)) void loadActivity();
   else void loadReport();
   allCountries = null;
-  buildFilters();
   // The first load takes the filters from the URL. After that, each change of a filter writes the URL.
   if (!urlFiltersRead) { urlFiltersRead = true; if (location.search) setFilters(queryToFilters(location.search), false); }
   if (listScope === 'all') { renderCountryOptions(); void loadCountries(); queueContactSearch(); }
@@ -1988,15 +2012,6 @@ $('password-form').onsubmit = async e => {
 };
 
 /* ---------- list ---------- */
-function buildFilters() {
-  const fill = (id, values, first) => {
-    const sel = $(id), keep = sel.value;
-    sel.innerHTML = `<option value="">${first}</option>` + [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(v => `<option>${esc(v)}</option>`).join('');
-    sel.value = keep;
-  };
-  fill('f-account', leads.map(l => l.owner), 'All owners');
-  fill('f-label', leads.flatMap(l => l.label.split(', ')), 'All labels');
-}
 function searchText(query = $('q').value.trim()) {
   const profile = query.match(/^(?:https?:\/\/)?(?:[\w-]+\.)?linkedin\.com\/in\/([^/?#]+)/i);
   if (!profile) return query;
@@ -2048,7 +2063,7 @@ $('clear-countries').onclick = () => { countrySelection.clear(); renderCountryOp
 document.addEventListener('click', e => {
   const filter = $('country-filter');
   if (filter.open && !filter.contains(e.target)) filter.open = false;
-  closeColFilters();  // a click in a column filter stops at the filter, so it does not come here
+  if (!(e.target instanceof Element && e.target.closest('.col-filter'))) closeColFilters();
 });
 function setListScope(scope, read = true) {
   listScope = scope;
@@ -2057,7 +2072,7 @@ function setListScope(scope, read = true) {
   contactRows = []; contactPage = 0; page = 0;
   $('q').placeholder = all ? 'Search name, company, city, LinkedIn' : 'Search name, company, LinkedIn, title, last messages';
   $('country-filter').hidden = !all || !directoryAvailable;
-  for (const id of ['funnel', 'preset-tools', 'f-account', 'f-label', 'f-status', 'f-replied', 'reply-filter', 'us-filter', 'cols']) $(id).hidden = all;
+  for (const id of ['funnel', 'preset-tools', 'f-status', 'cols']) $(id).hidden = all;
   renderCountryOptions();
   if (!all) renderHead();
   if (!read) return;
@@ -2114,12 +2129,30 @@ function queueContactSearch(delay = 0) {
 }
 /* ---------- the filters of the lead table as one object ----------
    A preset and the URL keep the same object, so that a preset and a link give the same table (Vadym, 10 Dec 2026). */
-const FILTER_LISTS = ['locationsIn', 'locationsOut', 'tagsIn', 'tagsOut', 'typeIn', 'typeOut', 'statusIn', 'statusOut'];
-const FILTER_TEXTS = ['q', 'owner', 'label', 'status', 'replied', 'actionFrom', 'actionTo'];
+const FILTER_LISTS = ['locationsIn', 'locationsOut', 'tagsIn', 'tagsOut', 'typeIn', 'typeOut', 'statusIn', 'statusOut',
+  'ownersIn', 'ownersOut', 'labelsIn', 'labelsOut', 'notesIn', 'notesOut', 'leadIn', 'leadOut', 'usIn', 'usOut'];
+const FILTER_TEXTS = ['q', 'name', 'status', 'actionFrom', 'actionTo', 'connectedFrom', 'connectedTo'];
+// The filters before 15 Dec 2026, in old presets and links: owner, label, replied, leadLast, usLast.
+// They become the column filters Owner, Label and Last from lead / Last from us.
+const LEGACY_TEXTS = ['owner', 'label', 'replied'];
+function legacyFilters(f) {
+  if (!f) return {};
+  const {owner, label, replied, leadLast, usLast, ...rest} = f;
+  const add = (k, v) => { rest[k] = [...new Set([...(rest[k] || []), v])]; };
+  if (owner) add('ownersIn', owner);
+  if (label) add('labelsIn', label);
+  if (leadLast) add('leadIn', 'last');  // "Lead wrote last" includes "Lead replied"
+  else if (replied === 'yes') add('leadIn', 'replied');
+  if (replied === 'no') add('leadIn', 'never');
+  if (usLast) add('usIn', 'last');
+  return rest;
+}
 function currentFilters() {
   return {
-    q: $('q').value.trim(), owner: $('f-account').value, label: $('f-label').value, status: $('f-status').value,
-    replied: $('f-replied').value, leadLast: $('f-reply').checked, usLast: $('f-us').checked,
+    q: $('q').value.trim(), name: nameFilter, status: $('f-status').value,
+    ownersIn: [...ownerSelection], ownersOut: [...ownerExclusion], labelsIn: [...labelSelection], labelsOut: [...labelExclusion],
+    notesIn: [...notesSelection], notesOut: [...notesExclusion], leadIn: [...leadMsgSelection], leadOut: [...leadMsgExclusion],
+    usIn: [...usMsgSelection], usOut: [...usMsgExclusion], connectedFrom: connectedRange?.from || '', connectedTo: connectedRange?.to || '',
     locationsIn: [...locationSelection], locationsOut: [...locationExclusion], tagsIn: [...stageSelection], tagsOut: [...stageExclusion],
     typeIn: [...actionSelection], typeOut: [...actionExclusion], statusIn: [...actionStatusSelection], statusOut: [...actionStatusExclusion],
     score: confidenceSelection, actionFrom: actionCreatedRange?.from || '', actionTo: actionCreatedRange?.to || ''
@@ -2128,9 +2161,8 @@ function currentFilters() {
 // Keeps only the filters that are on, in a fixed order, so that two equal sets of filters give the same JSON.
 function normFilters(f) {
   const out = {};
+  f = legacyFilters(f);
   for (const k of FILTER_TEXTS) if (f?.[k]) out[k] = String(f[k]);
-  if (f?.leadLast) out.leadLast = true;
-  if (f?.usLast) out.usLast = true;
   for (const k of FILTER_LISTS) if (f?.[k]?.length) out[k] = [...new Set(f[k])].sort();
   const score = {};
   for (const [k] of SCORE_FILTERS) for (const side of ['min', 'max']) {
@@ -2147,6 +2179,10 @@ function leadMatcher(f) {
   const tagsIn = set('tagsIn'), tagsOut = set('tagsOut'), locationsIn = set('locationsIn'), locationsOut = set('locationsOut');
   const typeIn = set('typeIn'), typeOut = set('typeOut'), statusIn = set('statusIn'), statusOut = set('statusOut');
   const triOk = (inSet, outSet, key) => (!inSet.size || inSet.has(key)) && !outSet.has(key);
+  // The lead has more than one key: it shows when one key is included and no key is excluded.
+  const anyOk = (inSet, outSet, keys) => (!inSet.size || keys.some(k => inSet.has(k))) && !keys.some(k => outSet.has(k));
+  const owners = [set('ownersIn'), set('ownersOut')], labels = [set('labelsIn'), set('labelsOut')], notes = [set('notesIn'), set('notesOut')];
+  const leadMsg = [set('leadIn'), set('leadOut')], usMsg = [set('usIn'), set('usOut')], name = (s.name || '').toLowerCase();
   const st = s.status;
   return l =>
     (!tagsIn.size || l.tags.some(t => tagsIn.has(t))) && !l.tags.some(t => tagsOut.has(t)) &&
@@ -2154,17 +2190,21 @@ function leadMatcher(f) {
     triOk(typeIn, typeOut, l.nextAction?.type || 'none') && triOk(statusIn, statusOut, l.nextAction?.status || 'none') &&
     scoreFilterOk(l.nextAction, s.score || null) && actionCreatedOk(l.nextAction, s.actionFrom, s.actionTo) &&
     triOk(locationsIn, locationsOut, l.location) &&
-    (!q || l.hay.includes(q)) && (!s.owner || l.owner === s.owner) && (!s.label || l.label.split(', ').includes(s.label)) &&
-    (!s.replied || (s.replied === 'yes' ? !!l.replied : !l.replied)) && (!s.leadLast || l.leadLast) && (!s.usLast || l.usLast);
+    (!q || l.hay.includes(q)) && (!name || nameHay(l).includes(name)) && dayInRange(l.connected, s.connectedFrom, s.connectedTo) &&
+    anyOk(...owners, [l.owner]) && anyOk(...labels, labelKeys(l)) && anyOk(...notes, notesKeys(l)) &&
+    anyOk(...leadMsg, leadMsgKeys(l)) && anyOk(...usMsg, usMsgKeys(l));
 }
 function filtered() { return leads.filter(leadMatcher(currentFilters())); }
 // Sets all filters of the lead table from one object. An empty object clears all filters.
 function setFilters(f, draw = true) {
   const s = normFilters(f);
-  $('q').value = s.q || ''; $('f-account').value = s.owner || ''; $('f-label').value = s.label || '';
-  $('f-status').value = s.status || ''; $('f-replied').value = s.replied || '';
-  $('f-reply').checked = !!s.leadLast; $('f-us').checked = !!s.usLast;
+  $('q').value = s.q || ''; $('f-status').value = s.status || '';
+  nameFilter = s.name || '';
+  connectedRange = s.connectedFrom || s.connectedTo ? {from: s.connectedFrom || '', to: s.connectedTo || ''} : null;
   const fill = (target, k) => { target.clear(); (s[k] || []).forEach(v => target.add(v)); };
+  fill(ownerSelection, 'ownersIn'); fill(ownerExclusion, 'ownersOut'); fill(labelSelection, 'labelsIn'); fill(labelExclusion, 'labelsOut');
+  fill(notesSelection, 'notesIn'); fill(notesExclusion, 'notesOut'); fill(leadMsgSelection, 'leadIn'); fill(leadMsgExclusion, 'leadOut');
+  fill(usMsgSelection, 'usIn'); fill(usMsgExclusion, 'usOut');
   fill(locationSelection, 'locationsIn'); fill(locationExclusion, 'locationsOut');
   fill(stageSelection, 'tagsIn'); fill(stageExclusion, 'tagsOut');
   fill(actionSelection, 'typeIn'); fill(actionExclusion, 'typeOut'); fill(actionStatusSelection, 'statusIn'); fill(actionStatusExclusion, 'statusOut');
@@ -2177,13 +2217,11 @@ function setFilters(f, draw = true) {
 }
 /* ---------- the filters in the URL: a link to the CRM opens the same table ---------- */
 // An empty location (location unknown) is "-" in the URL. A location contains commas, so "|" divides the locations.
-const listSep = k => k.startsWith('locations') ? '|' : ',';
+const listSep = k => /^(locations|owners|labels)/.test(k) ? '|' : ',';
 let urlFiltersRead = false;
 function filtersToQuery(f) {
   const s = normFilters(f), p = new URLSearchParams();
   for (const k of FILTER_TEXTS) if (s[k]) p.set(k, s[k]);
-  if (s.leadLast) p.set('leadLast', '1');
-  if (s.usLast) p.set('usLast', '1');
   for (const k of FILTER_LISTS) if (s[k]) p.set(k, s[k].map(v => v === '' ? '-' : v).join(listSep(k)));
   for (const [k] of SCORE_FILTERS) {
     const min = s.score?.[`${k}_min`], max = s.score?.[`${k}_max`];
@@ -2193,7 +2231,7 @@ function filtersToQuery(f) {
 }
 function queryToFilters(search) {
   const p = new URLSearchParams(search), f = {score: {}};
-  for (const k of FILTER_TEXTS) if (p.get(k)) f[k] = p.get(k);
+  for (const k of [...FILTER_TEXTS, ...LEGACY_TEXTS]) if (p.get(k)) f[k] = p.get(k);
   f.leadLast = p.get('leadLast') === '1'; f.usLast = p.get('usLast') === '1';
   for (const k of FILTER_LISTS) if (p.get(k)) f[k] = p.get(k).split(listSep(k)).map(v => v === '-' ? '' : v);
   for (const [k] of SCORE_FILTERS) {
@@ -2447,6 +2485,13 @@ function renderColumnPicker() {
 }
 function renderHead() {
   const headFilter = {
+    name: colFilterHtml('f-name', 'Filter by lead: name, company, headline or person ID', activityFilterForm('text', nameFilter)),
+    owner: colFilterHtml('f-owner', 'Filter by owner', colFilterBody(true)),
+    notes: colFilterHtml('f-notes', 'Filter by notes'),
+    label: colFilterHtml('f-labels', 'Filter by label', colFilterBody(true)),
+    connected: colFilterHtml('f-connected', 'Filter by the date of the connection (UTC)', actionCreatedForm(connectedRange, 'Connected')),
+    leadAt: colFilterHtml('f-leadmsg', 'Filter by the last message from the lead'),
+    usAt: colFilterHtml('f-usmsg', 'Filter by the last message from us'),
     tags: colFilterHtml('f-stage', 'Filter by tag', colFilterBody(true)),
     nextAction: colFilterHtml('f-action', 'Filter by next action'),
     actionStatus: colFilterHtml('f-astatus', 'Filter by next action status'),
@@ -2473,7 +2518,6 @@ function renderHead() {
     if (!box) continue;
     const {selection, exclusion, options} = COL_FILTERS[id];
     box.onclick = e => e.stopPropagation();  // a click in the filter does not sort the column
-    box.ontoggle = () => { if (box.open) { closeColFilters(box); placeColFilter(box); } };
     // Each click moves the option to the next state: not used, then include, then exclude, then not used.
     box.querySelector('.col-filter-options').onclick = e => {
       const opt = e.target instanceof Element && e.target.closest('.tri-opt');
@@ -2499,10 +2543,33 @@ function renderHead() {
     const summary = scoreFilter.querySelector('summary');
     summary.textContent = scoreFilterText(confidenceSelection);
     scoreFilter.onclick = e => e.stopPropagation();
-    scoreFilter.ontoggle = () => { if (scoreFilter.open) { closeColFilters(scoreFilter); placeColFilter(scoreFilter); } };
     bindColumnFilterForm(scoreFilter, value => {
       confidenceSelection = value;
       summary.textContent = scoreFilterText(value);
+      page = 0;
+      render();
+    });
+  }
+  const nameBox = $('f-name');
+  if (nameBox) {
+    const summary = nameBox.querySelector('summary');
+    summary.textContent = nameFilter || 'All';
+    nameBox.onclick = e => e.stopPropagation();
+    bindColumnFilterForm(nameBox, value => {
+      nameFilter = typeof value === 'string' ? value : '';
+      summary.textContent = nameFilter || 'All';
+      page = 0;
+      render();
+    });
+  }
+  const connectedBox = $('f-connected');
+  if (connectedBox) {
+    const summary = connectedBox.querySelector('summary');
+    summary.textContent = actionCreatedText(connectedRange);
+    connectedBox.onclick = e => e.stopPropagation();
+    bindColumnFilterForm(connectedBox, value => {
+      connectedRange = value ? {from: value.from || '', to: value.to || ''} : null;
+      summary.textContent = actionCreatedText(connectedRange);
       page = 0;
       render();
     });
@@ -2512,7 +2579,6 @@ function renderHead() {
     const summary = createdFilter.querySelector('summary');
     summary.textContent = actionCreatedText(actionCreatedRange);
     createdFilter.onclick = e => e.stopPropagation();
-    createdFilter.ontoggle = () => { if (createdFilter.open) { closeColFilters(createdFilter); placeColFilter(createdFilter); } };
     bindColumnFilterForm(createdFilter, value => {
       actionCreatedRange = value ? {from: value.from || '', to: value.to || ''} : null;
       summary.textContent = actionCreatedText(actionCreatedRange);
@@ -2528,7 +2594,12 @@ const COL_FILTERS = {
   'f-stage': {selection: stageSelection, exclusion: stageExclusion, options: tagOptions, name: 'Tags', title: tagTitle},
   'f-action': {selection: actionSelection, exclusion: actionExclusion, options: () => byName(ACTION_TYPE_FILTERS), name: 'Next action'},
   'f-astatus': {selection: actionStatusSelection, exclusion: actionStatusExclusion, options: () => byName(ACTION_STATUS_FILTERS), name: 'Next action status'},
-  'f-location': {selection: locationSelection, exclusion: locationExclusion, options: () => valueOptions(l => [l.location], locationLabel, locationSelection, locationExclusion), name: 'Location'}
+  'f-location': {selection: locationSelection, exclusion: locationExclusion, options: () => valueOptions(l => [l.location], locationLabel, locationSelection, locationExclusion), name: 'Location'},
+  'f-owner': {selection: ownerSelection, exclusion: ownerExclusion, options: () => valueOptions(l => [l.owner], v => v || 'No owner', ownerSelection, ownerExclusion), name: 'Owner'},
+  'f-labels': {selection: labelSelection, exclusion: labelExclusion, options: () => valueOptions(labelKeys, v => v || 'No label', labelSelection, labelExclusion), name: 'Label'},
+  'f-notes': {selection: notesSelection, exclusion: notesExclusion, options: () => valueOptions(notesKeys, v => NOTES_NAMES[v] || v, notesSelection, notesExclusion), name: 'Notes'},
+  'f-leadmsg': {selection: leadMsgSelection, exclusion: leadMsgExclusion, options: () => valueOptions(leadMsgKeys, v => LEAD_MSG_NAMES[v] || v, leadMsgSelection, leadMsgExclusion), name: 'Last from lead'},
+  'f-usmsg': {selection: usMsgSelection, exclusion: usMsgExclusion, options: () => valueOptions(usMsgKeys, v => US_MSG_NAMES[v] || v, usMsgSelection, usMsgExclusion), name: 'Last from us'}
 };
 const locationLabel = location => location || 'Location unknown';
 // All options of all filters are in alphabetical order (Vadym, 12 Dec 2026).
@@ -2563,11 +2634,15 @@ function colFilterBody(withSearch) {
   return `<div class="col-filter-actions"><button type="button" class="btn" data-all="1">Select all</button><button type="button" class="btn" data-all="0">Unselect all</button></div>${
     withSearch ? '<input type="search" class="col-filter-search" aria-label="Find an option" placeholder="Find…"><p class="col-filter-none dim" hidden>No option contains this text.</p>' : ''}<div class="col-filter-options"></div>`;
 }
+// The button in the column header opens the filter in a full-screen modal window (Vadym, 15 Dec 2026).
+// The lead table and the Actions table use it. The changes apply at once. "Done" or Escape closes the window.
 function colFilterHtml(id, title, content) {
   return ` <details class="col-filter" id="${id}"><summary title="${esc(title)}">All</summary>
-    <div class="col-filter-panel" role="group" aria-label="${esc(title)}">
-      ${content ?? colFilterBody(false)}
-    </div></details>`;
+    <dialog class="col-filter-panel" aria-labelledby="${id}-title">
+      <div class="col-filter-head"><h2 id="${id}-title">${esc(title)}<span class="dim" data-filter-count></span></h2>
+        <button type="button" class="btn primary" data-close-filter>Done</button></div>
+      <div class="col-filter-body">${content ?? colFilterBody(false)}</div>
+    </dialog></details>`;
 }
 // Makes the checkboxes again only when the options change. Otherwise it only sets the checks, so that the focus stays.
 function fillColFilter(id) {
@@ -2602,25 +2677,38 @@ function colFilterNames(id) {
     ...options().filter(([k]) => exclusion.has(k)).map(([, t]) => `not ${t}`)].join(', ');
 }
 function fillColFilters() { Object.keys(COL_FILTERS).forEach(fillColFilter); }
-function placeColFilter(box) {
-  const r = box.querySelector('summary').getBoundingClientRect(), panel = box.querySelector('.col-filter-panel');
-  const width = Math.min(280, innerWidth - 32);
-  panel.style.left = `${Math.max(16, Math.min(r.left, innerWidth - 16 - width))}px`;
-  const height = panel.getBoundingClientRect().height;
-  panel.style.top = `${Math.max(8, Math.min(r.bottom + 4, innerHeight - height - 8))}px`;
-}
 function closeColFilters(keep) {
   document.querySelectorAll('.col-filter[open]').forEach(d => { if (d !== keep) d.open = false; });
 }
-// The panel is fixed. When the page or the table scrolls, the panel closes, so that it does not stay away from its column.
-document.addEventListener('scroll', e => {
-  if (!(e.target instanceof Element && e.target.closest('.col-filter'))) closeColFilters();
+// The text under the title of the window: the number of leads that the table shows now.
+function updateFilterCount(box) {
+  const out = box?.querySelector('[data-filter-count]');
+  if (out) out.textContent = box.closest('#contacts') ? ` ${$('count').textContent}` : '';
+}
+// The details element keeps the open state. When it opens, its dialog opens as a modal. When the dialog closes, the details closes.
+// The toggle and close events do not bubble, so the listeners use the capture phase.
+document.addEventListener('toggle', e => {
+  const box = e.target;
+  if (!(box instanceof HTMLDetailsElement && box.classList.contains('col-filter'))) return;
+  const dialog = box.querySelector('dialog.col-filter-panel');
+  if (!dialog) return;
+  if (box.open && !dialog.open) {
+    closeColFilters(box);
+    dialog.showModal();
+    updateFilterCount(box);
+    const search = dialog.querySelector('.col-filter-search, .activity-filter-form input');
+    if (search) { search.focus(); search.select?.(); }
+  } else if (!box.open && dialog.open) dialog.close();
 }, true);
-window.addEventListener('resize', () => closeColFilters());
-document.addEventListener('keydown', e => {
-  const box = e.key === 'Escape' && e.target instanceof Element && e.target.closest('.col-filter[open]');
-  if (box) { box.open = false; box.querySelector('summary').focus(); }
-});
+document.addEventListener('close', e => {
+  const box = e.target instanceof HTMLDialogElement && e.target.closest('.col-filter');
+  if (box && box.open) { box.open = false; box.querySelector('summary').focus(); }
+}, true);
+// "Done" closes the window. A click in the filter stops at the details element, so this listener uses the capture phase.
+document.addEventListener('click', e => {
+  const done = e.target instanceof Element && e.target.closest('[data-close-filter]');
+  if (done) done.closest('dialog')?.close();
+}, true);
 /* ---------- presets: buttons that set all filters of the lead table (Vadym, 10 Dec 2026) ----------
    The presets replace the funnel of tags. Each preset shows the number of leads of its filters, how many wait for us
    and how many we wait for. The browser keeps the presets (localStorage). Share a set of filters with its link. */
@@ -2629,8 +2717,8 @@ const CLOSED_TAGS = ['bain:paid', PAUSE, ...STOP_TAGS];
 // The LinkedIn locations of Dubai (Vadym, 12 Dec 2026).
 const DUBAI_LOCATIONS = ['Dubai, Dubai, United Arab Emirates', 'Dubai, United Arab Emirates'];
 const DEFAULT_PRESETS = [
-  {name: 'Pre-interest', filters: {replied: 'no', tagsOut: ['bain:research', 'bain:quiz', 'bain:applied', ...CLOSED_TAGS]}},
-  {name: 'Interested', filters: {replied: 'yes', tagsOut: ['bain:research', 'bain:quiz', 'bain:applied', ...CLOSED_TAGS]}},
+  {name: 'Pre-interest', filters: {leadIn: ['never'], tagsOut: ['bain:research', 'bain:quiz', 'bain:applied', ...CLOSED_TAGS]}},
+  {name: 'Interested', filters: {leadIn: ['replied'], tagsOut: ['bain:research', 'bain:quiz', 'bain:applied', ...CLOSED_TAGS]}},
   {name: 'Research filled', filters: {tagsIn: ['bain:research'], tagsOut: ['bain:quiz', 'bain:applied', ...CLOSED_TAGS]}},
   {name: 'Quiz or applied', filters: {tagsIn: ['bain:quiz', 'bain:applied'], tagsOut: CLOSED_TAGS}},
   {name: 'Paid', filters: {tagsIn: ['bain:paid']}},
@@ -2784,6 +2872,7 @@ function renderRows() {
     return (a < b ? -1 : a > b ? 1 : 0) * sortDir;
   });
   $('count').textContent = list.length + ' shown';
+  updateFilterCount(document.querySelector('#contacts .col-filter[open]'));
   const cols = visibleCols();
   const shownLeads = list.length ? pageOf(list) : [];
   $('rows').innerHTML = list.length ? shownLeads.map(l => `
@@ -2806,20 +2895,23 @@ function activeFilters(f = currentFilters()) {
     return [...(s[inKey] || []).map(name), ...(s[outKey] || []).map(k => `not ${name(k)}`)].join(', ');
   };
   const tags = FUNNEL.length ? FUNNEL : [];
+  const listText = (inList, outList, label) => [...(inList || []).map(label), ...(outList || []).map(v => `not ${label(v)}`)].join(', ');
   return [
     s.q ? `Search "${s.q}"` : '',
-    s.owner ? `Owner: ${s.owner}` : '',
-    s.label ? `Label: ${s.label}` : '',
+    s.name ? `Lead contains "${s.name}"` : '',
+    s.ownersIn || s.ownersOut ? `Owner: ${listText(s.ownersIn, s.ownersOut, v => v)}` : '',
+    s.labelsIn || s.labelsOut ? `Label: ${listText(s.labelsIn, s.labelsOut, v => v || 'No label')}` : '',
+    s.notesIn || s.notesOut ? `Notes: ${listText(s.notesIn, s.notesOut, v => NOTES_NAMES[v] || v)}` : '',
+    s.connectedFrom || s.connectedTo ? `Connected: ${actionCreatedText({from: s.connectedFrom, to: s.connectedTo})}` : '',
+    s.leadIn || s.leadOut ? `Last from lead: ${listText(s.leadIn, s.leadOut, v => LEAD_MSG_NAMES[v] || v)}` : '',
+    s.usIn || s.usOut ? `Last from us: ${listText(s.usIn, s.usOut, v => US_MSG_NAMES[v] || v)}` : '',
     s.status ? `Status: ${optionText('f-status', s.status)}` : '',
-    s.replied ? optionText('f-replied', s.replied) : '',
     s.tagsIn || s.tagsOut ? `Tags: ${names(tags, 'tagsIn', 'tagsOut')}` : '',
     s.typeIn || s.typeOut ? `Next action type: ${names(ACTION_TYPE_FILTERS, 'typeIn', 'typeOut')}` : '',
     s.statusIn || s.statusOut ? `Next action status: ${names(ACTION_STATUS_FILTERS, 'statusIn', 'statusOut')}` : '',
     s.score ? `Confidence: ${scoreFilterText(s.score)}` : '',
     s.actionFrom || s.actionTo ? `Next action created: ${actionCreatedText({from: s.actionFrom, to: s.actionTo})}` : '',
-    s.locationsIn || s.locationsOut ? `Location: ${[...(s.locationsIn || []).map(locationLabel), ...(s.locationsOut || []).map(c => `not ${locationLabel(c)}`)].join(', ')}` : '',
-    s.leadLast ? 'Lead wrote last' : '',
-    s.usLast ? 'We wrote last' : ''
+    s.locationsIn || s.locationsOut ? `Location: ${listText(s.locationsIn, s.locationsOut, locationLabel)}` : ''
   ].filter(Boolean);
 }
 function emptyMessage() {
@@ -2835,7 +2927,7 @@ $('q').addEventListener('input', () => {
   if (listScope === 'all') { contactPage = 0; queueContactSearch(250); }
   else { page = 0; render(); }
 });
-['f-account', 'f-label', 'f-status', 'f-replied', 'f-reply', 'f-us'].forEach(id => $(id).addEventListener('input', () => { page = 0; render(); }));
+$('f-status').addEventListener('input', () => { page = 0; render(); });
 
 /* ---------- Profile tab: all the data of the Kanbox member DTO, except the IDs and the sync fields ---------- */
 const ym = (y, m) => y ? (m ? `${y}-${String(m).padStart(2, '0')}` : String(y)) : '';
@@ -3016,7 +3108,6 @@ async function saveBainTag(card, form) {
   if (row.status === 'fulfilled' && !row.value.error) {
     const updated = toBainLead(row.value.data);
     leads = [...leads.filter(lead => lead.id !== updated.id), updated].sort((a, b) => a.name.localeCompare(b.name));
-    buildFilters();
     if (listScope === 'bain') { renderCountryOptions(); render(); }
   }
   if (activeCard === card) {
