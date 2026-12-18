@@ -188,6 +188,17 @@ dialog.col-filter-panel::backdrop{background:rgba(0,0,0,.35)}
 .col-filter-panel label{display:flex;align-items:center;gap:8px;padding:6px 4px;cursor:pointer}
 .col-filter-options{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:2px 24px}
 .col-filter-options .tri-hint{grid-column:1/-1}
+/* The tag filter is a table with all columns of crm.tags and the number of leads (Vadym, 18 Dec 2026). */
+.col-filter-options.as-table{display:block}
+.tag-filter-table{width:100%;border-collapse:collapse}
+.tag-filter-table th,.tag-filter-table td{padding:6px 8px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top;white-space:normal}
+.tag-filter-table th{position:sticky;top:0;background:var(--paper);font-weight:600;cursor:default}
+.tag-filter-table td.num{text-align:right;font-variant-numeric:tabular-nums}
+.tag-filter-table td.desc{min-width:280px;max-width:640px;color:var(--muted)}
+.tag-filter-table tr.tri-row{cursor:pointer}
+.tag-filter-table tr.tri-row:hover{background:var(--desk)}
+.tag-filter-table tr.tri-row[hidden]{display:none}
+.tag-filter-table .tri-opt{padding:0;white-space:nowrap}
 .col-filter-panel .activity-filter-form{max-width:560px}
 .col-filter-panel .activity-filter-form input{padding:10px;font-size:15px}
 /* Options with three states (Tags, Next Action): empty = not used, check = include, cross = exclude. */
@@ -431,13 +442,14 @@ const MEETING = 'bain:personal_meeting';
 // HOLD_TAGS: the tags that stop the workflows for a time. The person is paused, not stopped.
 // The catalog gives them: each tag with blocks_next_action, except the stop tags. bain:partner is one of them (bain-partner.sql, 18 Dec 2026).
 let HOLD_TAGS = [PAUSE, MEETING, 'bain:interview_proposed', 'bain:interview_done', 'bain:partner'];
-let FUNNEL = [], STAGE_NAMES = {}, TAG_WEIGHT = new Map(), TAG_DESC = new Map();
+let FUNNEL = [], STAGE_NAMES = {}, TAG_WEIGHT = new Map(), TAG_DESC = new Map(), TAG_DEFS = new Map();
 function setBainStages(definitions) {
   FUNNEL = definitions.filter(t => t.scope === 'bain' && t.weight != null)
     .sort((a, b) => a.weight - b.weight || a.tag.localeCompare(b.tag)).map(t => [t.tag, t.tag]);
   STAGE_NAMES = Object.fromEntries(FUNNEL);
   TAG_WEIGHT = new Map(definitions.filter(t => t.weight != null).map(t => [t.tag, t.weight]));
   TAG_DESC = new Map(definitions.map(t => [t.tag, t.description || '']));
+  TAG_DEFS = new Map(definitions.map(t => [t.tag, t]));
   if (definitions.some(t => 'blocks_next_action' in t))
     HOLD_TAGS = definitions.filter(t => t.blocks_next_action && !STOP_TAGS.includes(t.tag)).map(t => t.tag);
 }
@@ -2523,7 +2535,7 @@ function renderHead() {
     box.onclick = e => e.stopPropagation();  // a click in the filter does not sort the column
     // Each click moves the option to the next state: not used, then include, then exclude, then not used.
     box.querySelector('.col-filter-options').onclick = e => {
-      const opt = e.target instanceof Element && e.target.closest('.tri-opt');
+      const opt = e.target instanceof Element && (e.target.closest('.tri-opt') || e.target.closest('tr.tri-row')?.querySelector('.tri-opt'));
       if (!opt) return;
       const v = opt.dataset.v;
       if (selection.has(v)) { selection.delete(v); exclusion.add(v); }
@@ -2534,7 +2546,8 @@ function renderHead() {
     // With a search text, "Select all" selects only the options that the search shows.
     box.querySelectorAll('[data-all]').forEach(b => b.onclick = () => {
       selection.clear(); exclusion.clear();
-      if (b.dataset.all === '1') options().filter(([, t]) => colFilterFound(box, t)).forEach(([k]) => selection.add(k));
+      const {search: searchText} = COL_FILTERS[id];
+      if (b.dataset.all === '1') options().filter(([k, t]) => colFilterFound(box, searchText ? searchText(k) : t)).forEach(([k]) => selection.add(k));
       page = 0; render();
     });
     const search = box.querySelector('.col-filter-search');
@@ -2594,7 +2607,9 @@ function renderHead() {
 // Each filter has "Select all" and "Unselect all". "Unselect all" removes the filter: the table shows all leads.
 // Each option has three states: not used, include (check) and exclude (cross) (Vadym, 10 Dec 2026).
 const COL_FILTERS = {
-  'f-stage': {selection: stageSelection, exclusion: stageExclusion, options: tagOptions, name: 'Tags', title: tagTitle},
+  // The tag filter shows a table, and its search finds the text in the tag and in its description (Vadym, 18 Dec 2026).
+  'f-stage': {selection: stageSelection, exclusion: stageExclusion, options: tagOptions, name: 'Tags', title: tagTitle, table: tagFilterTable,
+    search: tag => `${tag} ${TAG_DESC.get(tag) || ''}`},
   'f-action': {selection: actionSelection, exclusion: actionExclusion, options: () => byName(ACTION_TYPE_FILTERS), name: 'Next action'},
   'f-astatus': {selection: actionStatusSelection, exclusion: actionStatusExclusion, options: () => byName(ACTION_STATUS_FILTERS), name: 'Next action status'},
   'f-location': {selection: locationSelection, exclusion: locationExclusion, options: () => valueOptions(l => [l.location], locationLabel, locationSelection, locationExclusion), name: 'Location'},
@@ -2628,7 +2643,9 @@ function colFilterFound(box, name) {
 }
 function searchColFilter(box) {
   let shown = 0;
-  box.querySelectorAll('.tri-opt').forEach(b => { b.hidden = !colFilterFound(box, b.dataset.name); shown += !b.hidden; });
+  // A table row hides as a whole. Its data-search has the tag and the description.
+  const rows = box.querySelectorAll('tr.tri-row'), items = rows.length ? rows : box.querySelectorAll('.tri-opt');
+  items.forEach(b => { b.hidden = !colFilterFound(box, b.dataset.search ?? b.dataset.name); shown += !b.hidden; });
   const none = box.querySelector('.col-filter-none');
   if (none) none.hidden = shown > 0;
 }
@@ -2651,13 +2668,14 @@ function colFilterHtml(id, title, content) {
 function fillColFilter(id) {
   const box = $(id);
   if (!box) return;
-  const {selection, exclusion, options, title} = COL_FILTERS[id], list = box.querySelector('.col-filter-options'), opts = options();
-  const keys = opts.map(([k, t, n]) => `${k}\t${t}\t${n ?? ''}`).join('\n');
+  const {selection, exclusion, options, title, table, search} = COL_FILTERS[id], list = box.querySelector('.col-filter-options'), opts = options();
+  const keys = opts.map(([k, t, n]) => `${k}\t${t}\t${n ?? ''}\t${search ? search(k) : ''}`).join('\n');
   if (list.dataset.keys !== keys) {
     list.dataset.keys = keys;
-    list.innerHTML = '<p class="tri-hint">Click: &#10003; include, &#10005; exclude, empty: not used</p>' + opts.map(([k, t, n]) =>
+    list.classList.toggle('as-table', !!table);
+    list.innerHTML = '<p class="tri-hint">Click: &#10003; include, &#10005; exclude, empty: not used</p>' + (table ? table(opts) : opts.map(([k, t, n]) =>
       `<button type="button" class="tri-opt" data-v="${esc(k)}" data-name="${esc(t)}"${title ? ` title="${esc(title(k))}"` : ''}><span class="tri-box" aria-hidden="true"></span><span class="tri-name">${esc(t)}</span>${
-        n != null ? `<span class="dim mono" style="margin-left:auto">${n}</span>` : ''}</button>`).join('');
+        n != null ? `<span class="dim mono" style="margin-left:auto">${n}</span>` : ''}</button>`).join(''));
     searchColFilter(box);
   }
   list.querySelectorAll('.tri-opt').forEach(b => {
@@ -2666,6 +2684,19 @@ function fillColFilter(id) {
     b.setAttribute('aria-label', `${b.dataset.name}: ${TRI_STATE_TEXT[state]}`);
   });
   box.querySelector('summary').textContent = colFilterSummary(id);
+}
+// The tag filter table: the tri-state checkbox with the tag, the number of leads and the columns of crm.tags.
+// A click anywhere in the row changes the state of the tag. A tag without a definition shows empty cells.
+function tagFilterTable(opts) {
+  const blocks = d => !d ? '' : d.blocks_next_action ? 'Yes' : 'No';
+  return `<table class="tag-filter-table"><thead><tr><th>Tag</th><th>Leads</th><th>Blocks next action</th><th>Scope</th><th>Weight</th><th>Description</th></tr></thead><tbody>${
+    opts.map(([k, t, n]) => {
+      const d = TAG_DEFS.get(k);
+      return `<tr class="tri-row" data-v="${esc(k)}" data-name="${esc(t)}" data-search="${esc(`${k} ${TAG_DESC.get(k) || ''}`)}">
+        <td><button type="button" class="tri-opt" data-v="${esc(k)}" data-name="${esc(t)}"><span class="tri-box" aria-hidden="true"></span><span class="tri-name">${esc(t)}</span></button></td>
+        <td class="num mono">${n ?? ''}</td><td>${blocks(d)}</td><td>${esc(d?.scope || '')}</td><td class="num mono">${d?.weight ?? ''}</td>
+        <td class="desc">${d ? esc(d.description || '') : 'This tag has no definition in crm.tags.'}</td></tr>`;
+    }).join('')}</tbody></table>`;
 }
 function colFilterSummary(id) {
   const {selection, exclusion, options} = COL_FILTERS[id];
