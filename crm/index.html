@@ -429,7 +429,8 @@ const PAUSE = 'bain:pause';
 const MEETING = 'bain:personal_meeting';
 // bain:interview_proposed and bain:interview_done: an interview. The workflows treat them as bain:pause (bain-interview.sql, 15 Dec 2026).
 // HOLD_TAGS: the tags that stop the workflows for a time. The person is paused, not stopped.
-const HOLD_TAGS = [PAUSE, MEETING, 'bain:interview_proposed', 'bain:interview_done'];
+// The catalog gives them: each tag with blocks_next_action, except the stop tags. bain:partner is one of them (bain-partner.sql, 18 Dec 2026).
+let HOLD_TAGS = [PAUSE, MEETING, 'bain:interview_proposed', 'bain:interview_done', 'bain:partner'];
 let FUNNEL = [], STAGE_NAMES = {}, TAG_WEIGHT = new Map(), TAG_DESC = new Map();
 function setBainStages(definitions) {
   FUNNEL = definitions.filter(t => t.scope === 'bain' && t.weight != null)
@@ -437,6 +438,8 @@ function setBainStages(definitions) {
   STAGE_NAMES = Object.fromEntries(FUNNEL);
   TAG_WEIGHT = new Map(definitions.filter(t => t.weight != null).map(t => [t.tag, t.weight]));
   TAG_DESC = new Map(definitions.map(t => [t.tag, t.description || '']));
+  if (definitions.some(t => 'blocks_next_action' in t))
+    HOLD_TAGS = definitions.filter(t => t.blocks_next_action && !STOP_TAGS.includes(t.tag)).map(t => t.tag);
 }
 // The tooltip of a tag: its description and its weight from crm.tags (Vadym, 15 Dec 2026).
 const tagTitle = tag => TAG_DESC.has(tag)
@@ -1849,7 +1852,7 @@ async function loadAll() {
     }
   };
   let hasDirectory = true;
-  const tagRead = checkedRead('Tag catalog', 'tags', 'tag,scope,weight,description', ['tag']);
+  const tagRead = checkedRead('Tag catalog', 'tags', 'tag,scope,weight,description,blocks_next_action', ['tag']);
   const [rows, runs, accounts, tagDefinitions, actions, ownerRows, noteRows] = await Promise.all([
     checkedRead('Lead list', 'crm_bain_leads', BAIN_COLUMNS, ['person_id']).catch(e => {
       if (e.code !== 'PGRST205' && e.code !== '42P01') throw e;
@@ -2713,7 +2716,9 @@ document.addEventListener('click', e => {
    The presets replace the funnel of tags. Each preset shows the number of leads of its filters, how many wait for us
    and how many we wait for. The browser keeps the presets (localStorage). Share a set of filters with its link. */
 const PRESETS_KEY = 'bain-crm2-presets';
-const CLOSED_TAGS = ['bain:paid', PAUSE, ...STOP_TAGS];
+// bain:partner: a career consultant, not a client (bain-partner.sql, 18 Dec 2026).
+const PARTNER = 'bain:partner';
+const CLOSED_TAGS = ['bain:paid', PAUSE, PARTNER, ...STOP_TAGS];
 // The LinkedIn locations of Dubai (Vadym, 12 Dec 2026).
 const DUBAI_LOCATIONS = ['Dubai, Dubai, United Arab Emirates', 'Dubai, United Arab Emirates'];
 const DEFAULT_PRESETS = [
@@ -2724,6 +2729,7 @@ const DEFAULT_PRESETS = [
   {name: 'Paid', filters: {tagsIn: ['bain:paid']}},
   {name: 'Paused', filters: {tagsIn: [PAUSE], tagsOut: STOP_TAGS}},
   {name: 'Stopped', filters: {tagsIn: STOP_TAGS}},
+  {name: 'Partners', filters: {tagsIn: [PARTNER], tagsOut: STOP_TAGS}},
   {name: 'Send message, proposed, Avg 80+', filters: {typeIn: ['send_message'], statusIn: ['proposed'], score: {avg_min: '80'}}},
   {name: 'Dubai', filters: {locationsIn: DUBAI_LOCATIONS}},
   {name: 'Dubai, active', filters: {locationsIn: DUBAI_LOCATIONS, tagsOut: [PAUSE, ...STOP_TAGS]}},
@@ -2737,7 +2743,7 @@ const DEFAULT_PRESETS = [
 // Default presets that came after the first version. A browser with saved presets gets each of them one time.
 // If you delete such a preset, it does not come back.
 const PRESETS_ADDED_KEY = 'bain-crm2-presets-added';
-const ADDED_PRESETS = ['Human review', 'Send message, proposed', 'Send message, approved'];
+const ADDED_PRESETS = ['Human review', 'Send message, proposed', 'Send message, approved', 'Partners'];
 let presets = DEFAULT_PRESETS;
 try {
   const saved = JSON.parse(localStorage.getItem(PRESETS_KEY));
