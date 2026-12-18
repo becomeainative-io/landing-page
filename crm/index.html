@@ -1483,12 +1483,12 @@ const ACTIVITY = {
   actions: {title: 'Actions', columns: [
     ['id', 'Action ID', 'id'], ['name', 'Lead', 'text'], ['person_id', 'Lead ID', 'id'], ['type', 'Type', 'options'],
     ['status', 'Status', 'options'], ['confidence', 'Confidence', 'score'], ['judge_score', 'Judge', 'score'], ['occurred_at', 'Created (UTC)', 'date'],
-    ['due_at', 'Due Date', 'date'], ['actor', 'Actor', 'text'], ['details', 'Message and reason', 'text']
+    ['due_at', 'Due Date', 'date'], ['actor', 'Actor', 'options'], ['details', 'Message and reason', 'text']
   ]},
   events: {title: 'Events', columns: [
     ['id', 'Event ID', 'id'], ['name', 'Lead', 'text'], ['person_id', 'Lead ID', 'id'], ['type', 'Type', 'options'],
     ['status', 'Scope', 'options'], ['confidence', 'Confidence', 'score'], ['judge_score', 'Judge', 'score'], ['occurred_at', 'Occurred (UTC)', 'date'],
-    ['actor', 'Actor', 'text'], ['details', 'Event data', 'text']
+    ['actor', 'Actor', 'options'], ['details', 'Event data', 'text']
   ]}
 };
 const activityViews = new Map();
@@ -1498,7 +1498,7 @@ let activityRequest = 0, activityTimer;
 
 function activityView(source) {
   if (!activityViews.has(source)) activityViews.set(source, {
-    query: '', field: 'all', sort: 'id', ascending: false, page: 0, filters: {}, rows: null, eventTypes: null
+    query: '', field: 'all', sort: 'id', ascending: false, page: 0, filters: {}, rows: null, eventTypes: null, actors: null
   });
   return activityViews.get(source);
 }
@@ -1525,6 +1525,7 @@ $('activity-cols').onchange = e => {
 };
 
 function activityOptions(source, key, state) {
+  if (key === 'actor') return state.actors || [];
   if (key === 'status') return source === 'actions' ? ACTIVITY_STATUS : EVENT_SCOPES;
   return source === 'actions' ? Object.entries(ACTION_NAMES) : state.eventTypes || [];
 }
@@ -1574,7 +1575,8 @@ function renderActivityHead() {
     const sorted = state.sort === key;
     const direction = state.ascending ? 'ascending' : 'descending';
     const arrow = state.ascending ? '↑' : '↓';
-    const form = kind === 'options' ? undefined : activityFilterForm(kind, state.filters[key]);
+    // The Actor filter lists all actors with the number of records of each, and has a search field (Vadym, 18 Dec 2026).
+    const form = kind === 'options' ? (key === 'actor' ? colFilterBody(true) : undefined) : activityFilterForm(kind, state.filters[key]);
     return `<th scope="col"${sorted ? ` aria-sort="${direction}"` : ''}><button type="button" data-activity-sort="${key}">
       ${esc(title)}${sorted ? ` <span aria-hidden="true">${arrow}</span>` : ''}</button>${colFilterHtml(`activity-filter-${key}`, `Filter ${title}`, form)}</th>`;
   }).join('') + '</tr>';
@@ -1593,16 +1595,24 @@ function renderActivityHead() {
     };
     if (kind === 'options') {
       const selected = new Set(state.filters[key] || []), list = box.querySelector('.col-filter-options');
-      list.innerHTML = options.map(([value, name]) =>
+      list.innerHTML = key === 'actor' && state.actors == null ? '<p class="dim">Reading the actors…</p>' : options.map(([value, name]) =>
         `<label><input type="checkbox" value="${esc(value)}"${selected.has(value) ? ' checked' : ''}> ${esc(name)}</label>`).join('');
       const inputs = [...list.querySelectorAll('input')];
+      const search = box.querySelector('.col-filter-search');
+      if (search) search.oninput = () => {
+        const text = search.value.trim().toLowerCase();
+        let shown = 0;
+        inputs.forEach(cb => { const label = cb.closest('label'); label.hidden = !!text && !label.textContent.toLowerCase().includes(text); shown += !label.hidden; });
+        box.querySelector('.col-filter-none').hidden = shown > 0;
+      };
       const applyOptions = () => {
         const values = inputs.filter(cb => cb.checked).map(cb => cb.value);
         apply(values.length ? values : null);
       };
       list.onchange = applyOptions;
       box.querySelectorAll('[data-all]').forEach(button => button.onclick = () => {
-        inputs.forEach(cb => { cb.checked = button.dataset.all === '1'; });
+        // "Select all" selects only the options that the search shows.
+        inputs.forEach(cb => { if (button.dataset.all === '0' || !cb.closest('label').hidden) cb.checked = button.dataset.all === '1'; });
         applyOptions();
       });
     } else bindColumnFilterForm(box, apply);
@@ -1733,6 +1743,15 @@ function selectView(source) {
     renderActivityColumns(source);
     renderActivityHead();
     updateActivityFilters(source);
+    // The numbers change, so the CRM reads the actors again each time that the table opens.
+    void sb.rpc('activity_actors', {p_kind: source}).then(({data, error}) => {
+      if (error) throw dbError(error);
+      state.actors = data.map(({actor, records}) => [actor, `${actor || 'No actor'} (${number(records)})`]);
+      if (reportSource === source && activityViews.get(source) === state) renderActivityHead();
+    }).catch(() => {
+      const options = reportSource === source && $('activity-filter-actor')?.querySelector('.col-filter-options');
+      if (options) options.textContent = 'Could not read the actors.';
+    });
     if (source === 'events' && state.eventTypes == null) {
       void readAll('event_types', 'type', ['type']).then(types => {
         state.eventTypes = types.map(({type}) => [type, type]);
