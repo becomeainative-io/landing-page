@@ -40,79 +40,94 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&family=Caveat:wght@700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light;--paper:#fff;--desk:#F4F5F7;--ink:#111;--muted:#4A4E5A;--struck:#8A8F99;--rule:#DADDE3;--rs:#B5B9C2;--pen:#1A4DFF;--marker:#F6E94A;--body:'Schibsted Grotesk',system-ui,sans-serif;--hand:'Caveat',cursive;--mono:'IBM Plex Mono',ui-monospace,monospace}
+:root{color-scheme:light;--paper:#fff;--desk:#F4F5F7;--ink:#111;--muted:#4A4E5A;--struck:#8A8F99;--rule:#DADDE3;--rs:#B5B9C2;--pen:#1A4DFF;--marker:#F6E94A;
+  --body:'Schibsted Grotesk',system-ui,sans-serif;--hand:'Caveat',cursive;--mono:'IBM Plex Mono',ui-monospace,monospace;
+  --gut:clamp(16px,4vw,48px)}
 *{box-sizing:border-box;min-width:0}
-html{background:var(--desk)}
-html[data-theme=dark]{background:#1b1d22}
-body{margin:0;color:var(--ink);font:15px/1.45 var(--body);overflow-x:clip}
-.sheet{background:var(--paper);max-width:210mm;margin:24px auto;padding:13mm 14mm 11mm;border:1px solid var(--rule)}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:18px/1.55 var(--body);overflow-x:clip}
 p{margin:0}
 h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.035em}
-.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--rule)}
-.logo{font-size:24px;font-weight:800;letter-spacing:-.045em;white-space:nowrap}
-.logo span{font-family:var(--hand);color:var(--pen);display:inline-block;transform:rotate(-6deg);letter-spacing:0;margin-left:4px}
-.meta{font:12px/1.4 var(--mono);color:var(--muted)}
-.hero{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:22px;align-items:end;padding:16px 0 14px}
-h1{font-size:36px;line-height:1.02}
+a:focus-visible{outline:2px solid var(--pen);outline-offset:1px}
+.wrap{max-width:1160px;margin:0 auto;padding:0 var(--gut)}
+.top{border-bottom:1px solid var(--rule)}
+.top .wrap{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;min-height:76px}
+.logo{font-size:28px;font-weight:800;letter-spacing:-.045em;white-space:nowrap;color:var(--ink);text-decoration:none}
+.logo span{font-family:var(--hand);color:var(--pen);display:inline-block;transform:rotate(-6deg);letter-spacing:0;margin-left:5px}
+.meta{font:14px/1.4 var(--mono);color:var(--muted)}
+section{padding:clamp(40px,6vw,72px) 0;border-top:1px solid var(--rule)}
+section.hero{border-top:0;padding-top:clamp(32px,5vw,64px)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(32px,6vw,80px);align-items:end}
+h1{font-size:clamp(38px,5.4vw,68px);line-height:1.02;letter-spacing:-.045em}
 .hl{background:linear-gradient(transparent 52%,var(--marker) 52%);padding:0 .08em}
-.lead{color:var(--muted);font-size:16px;margin-top:10px}
+.strike{color:var(--struck);text-decoration:line-through;text-decoration-color:var(--pen);text-decoration-thickness:.07em}
+.lead{color:var(--muted);font-size:clamp(18px,1.6vw,21px);line-height:1.5;margin-top:24px;max-width:38em}
 .facts{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--rule)}
-.facts div{padding:8px 10px;border:1px solid var(--rule);margin:-1px 0 0 -1px}
-.facts b{display:block;font-size:20px;letter-spacing:-.03em}
-.facts small{font-size:12px;color:var(--muted)}
-.lbl{font:12px/1.4 var(--mono);color:var(--muted);margin-bottom:6px}
-h2{font-size:21px;line-height:1.15;margin-bottom:8px}
-section{padding:12px 0;border-top:1px solid var(--rule)}
-.why{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr);gap:16px;align-items:start}
-.num{font-size:44px;font-weight:800;letter-spacing:-.045em;line-height:1;position:relative;display:inline-block}
-.circ{position:absolute;inset:-10px -14px;pointer-events:none}
-.num+p{font-size:13.5px;margin-top:6px}
-.src{font:11px/1.4 var(--mono);color:var(--muted);margin-top:4px}
-.why ul{margin:0;padding-left:16px;font-size:13.5px}
-.why li{margin-bottom:3px}
-table{width:100%;border-collapse:collapse;font-size:13.5px}
-th{font:12px/1.4 var(--mono);color:var(--muted);text-align:left;font-weight:400;padding:4px 8px;border-bottom:1px solid var(--rule)}
-td{padding:6px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
-td:first-child{font-weight:700;width:19%}
-.old{color:var(--struck);text-decoration:line-through;text-decoration-color:var(--pen);width:35%}
+.facts div{padding:20px 22px;border:1px solid var(--rule);margin:-1px 0 0 -1px}
+.facts b{display:block;font-size:26px;line-height:1.2;letter-spacing:-.03em}
+.facts small{font-size:15px;line-height:1.4;color:var(--muted)}
+.lbl{font:14px/1.4 var(--mono);color:var(--muted);margin-bottom:28px}
+h2{font-size:clamp(28px,3vw,36px);line-height:1.1;margin-bottom:20px}
+.why{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);gap:clamp(28px,5vw,64px);align-items:start}
+.num{font-size:clamp(56px,6vw,80px);font-weight:800;letter-spacing:-.045em;line-height:1;position:relative;display:inline-block}
+.circ{position:absolute;inset:-12px -18px;width:calc(100% + 36px);height:calc(100% + 24px);pointer-events:none}
+.num+p{margin-top:16px}
+.why ul{margin:0;padding-left:20px}
+.why li{margin-bottom:12px}
+.why li:last-child{margin-bottom:0}
+.src{font:13px/1.5 var(--mono);color:var(--muted);margin-top:36px}
+table{width:100%;border-collapse:collapse;font-size:17px}
+th{font:14px/1.4 var(--mono);color:var(--muted);text-align:left;font-weight:400;padding:0 24px 12px 0;border-bottom:1px solid var(--ink)}
+td{padding:18px 24px 18px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+td:first-child{font-weight:700;width:22%}
+.old{color:var(--struck);text-decoration:line-through;text-decoration-color:var(--pen);width:34%}
 .new{font-weight:500}
-.new::before{content:"\2713  ";color:var(--pen);font-weight:700}
-.two{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px}
-.two ul{margin:0;padding:0;list-style:none;font-size:13.5px}
-.two li{padding:3px 0 3px 20px;position:relative}
-.two li::before{content:"\2713";position:absolute;left:0;color:var(--pen);font-weight:700}
-.price{background:var(--desk);padding:12px 14px;border:1px solid var(--rule)}
-.price .row{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-.price s{color:var(--struck);text-decoration-color:var(--pen);font-size:20px}
-.price strong{font-size:34px;letter-spacing:-.04em}
-.price p{font-size:13px;margin-top:4px}
-.note{font-family:var(--hand);color:var(--pen);font-size:22px;display:inline-block;transform:rotate(-4deg);margin-top:6px}
-.cta{display:block;margin-top:10px;background:var(--marker);color:var(--ink);font-weight:700;text-decoration:none;padding:10px 12px;font-size:14px}
-.foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--rule);padding-top:8px;font-size:12px;color:var(--muted)}
-.foot a{color:var(--pen)}
-@media(max-width:720px){.sheet{margin:0;border:0;padding:20px 16px}.hero,.why,.two{grid-template-columns:minmax(0,1fr)}h1{font-size:30px}td:first-child{width:auto}
- table,tbody,tr,td{display:block}thead{display:none}tr{padding:6px 0;border-bottom:1px solid var(--rule)}td{border:0;padding:2px 0}.old{width:auto}}
-@page{size:A4;margin:0}
-@media print{html,body{background:#fff}.sheet{margin:0;border:0;max-width:none;width:262mm;zoom:.8}}
-</style>
-<style>
-.hi{font-size:16px;margin-bottom:10px}
-.hi b{font-weight:700}
-.alt{display:inline-block;margin-top:8px;font-size:13px;color:var(--pen)}
-.price .per{font-size:13px;color:var(--muted)}
+.new::before{content:"\2713\00a0\00a0";color:var(--pen);font-weight:700}
+.two .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(32px,6vw,80px);align-items:start}
+.ticks{margin:0;padding:0;list-style:none}
+.ticks li{padding:10px 0 10px 32px;position:relative;border-bottom:1px solid var(--rule)}
+.ticks li:last-child{border-bottom:0}
+.ticks li::before{content:"\2713";position:absolute;left:2px;top:9px;color:var(--pen);font-weight:700}
+.price{background:var(--desk);padding:clamp(24px,3vw,36px);border:1px solid var(--rule)}
+.price .row{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.price strong{font-size:clamp(44px,5vw,60px);letter-spacing:-.04em;line-height:1}
+.price .per{font-size:16px;color:var(--muted)}
+.price p{font-size:17px;margin-top:16px}
+.note{font-family:var(--hand);font-weight:700;color:var(--pen);font-size:30px;line-height:1;display:inline-block;transform:rotate(-4deg);margin-top:20px}
+.cta{display:flex;align-items:center;min-height:56px;margin-top:20px;background:var(--marker);color:var(--ink);font-weight:700;text-decoration:none;padding:14px 20px;font-size:18px;border:1px solid var(--marker)}
+.cta:hover{border-color:var(--ink)}
+footer{border-top:1px solid var(--rule);padding:28px 0 40px}
+footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:15px;color:var(--muted)}
+footer a{color:var(--pen)}
+@media(max-width:900px){
+  .hero .wrap,.why,.two .wrap{grid-template-columns:minmax(0,1fr)}
+  .hero .wrap{align-items:start}
+}
+@media(max-width:640px){
+  body{font-size:17px}
+  .facts div{padding:16px}
+  .facts b{font-size:22px}
+  table,tbody,tr,td{display:block}
+  thead{display:none}
+  tr{padding:14px 0;border-bottom:1px solid var(--rule)}
+  td{border:0;padding:3px 0;width:auto!important}
+  .cta{justify-content:center;text-align:center}
+}
 </style>
 </head>
 <body>
-<main class="sheet">
-  <div class="top">
-    <a class="logo" href="/" target="_blank" rel="noopener" style="color:inherit;text-decoration:none">become<span>ai native</span></a>
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="/" target="_blank" rel="noopener">become<span>ai native</span></a>
     <div class="meta">Prepared for <span data-name>Abhishek</span>, Dec 2026</div>
   </div>
+</header>
 
-  <div class="hero">
+<main>
+  <section class="hero">
+    <div class="wrap">
     <div>
-      <p class="hi"><b>Hi, <span data-name>Abhishek</span></b></p>
-      <h1>Stop <s style="color:var(--struck);text-decoration-color:var(--pen)">studying</s> AI. <span class="hl">Start working AI-native.</span></h1>
+      <h1>Stop <span class="strike">studying</span> AI. <span class="hl">Start working <span style="white-space:nowrap">AI-native.</span></span></h1>
       <p class="lead">The 30-day intensive where experienced managers become AI-native by doing their real work in an AI environment, from Day 1. You stop copying text into a chat window. You run your work through AI agents that are connected to Jira, Confluence, Slack, data and documents.</p>
     </div>
     <div class="facts">
@@ -121,9 +136,11 @@ td:first-child{font-weight:700;width:19%}
       <div><b>Live + recorded</b><small>live sessions, recorded modules, office hours</small></div>
       <div><b>No coding</b><small>needed before you start</small></div>
     </div>
-  </div>
+    </div>
+  </section>
 
   <section>
+    <div class="wrap">
     <div class="lbl">BAIN-01 / Why it matters now</div>
     <div class="why">
       <div>
@@ -145,9 +162,11 @@ td:first-child{font-weight:700;width:19%}
       </div>
     </div>
     <p class="src">Source: BAIN research, summer 2026, project, product, operations and delivery managers, junior to senior, global.</p>
+    </div>
   </section>
 
   <section>
+    <div class="wrap">
     <div class="lbl">BAIN-02 / What managers do before and after the intensive</div>
     <table>
       <thead><tr><th>Task</th><th>Before</th><th>After</th></tr></thead>
@@ -159,13 +178,15 @@ td:first-child{font-weight:700;width:19%}
         <tr><td>Routine work</td><td class="old">Do the same steps again each week</td><td class="new">A skill or an n8n workflow does the steps. You approve the result.</td></tr>
       </tbody>
     </table>
+    </div>
   </section>
 
   <section class="two">
+    <div class="wrap">
     <div>
       <div class="lbl">BAIN-03 / What you have after Day 30</div>
       <h2>Proof, not a promise</h2>
-      <ul>
+      <ul class="ticks">
         <li>Your own AI-native operating system in a Git repository: skills, automations, templates.</li>
         <li>A demo of your system on Day 30.</li>
         <li>Your real work moved to agents, and the time that it saves.</li>
@@ -179,35 +200,27 @@ td:first-child{font-weight:700;width:19%}
         <div class="row"><strong>&euro;2,500</strong><span class="per">for one manager</span></div>
         <p>The next online cohort starts on Mon 11 Jan 2027. For experienced managers, at least 18 months in the role.</p>
         <p>For a team: a dedicated cohort, or a short version of the intensive (6 or 7 lessons). We agree the program and the price with you.</p>
-        <span class="note">&rarr; meet Vadym in Dubai</span>
-        <a class="cta" data-call href="/?source=intro-abhishek#apply" target="_blank" rel="noopener">Apply for the January cohort &rarr;</a>
-        <a class="alt" data-apply href="/?source=intro-abhishek#apply" target="_blank" rel="noopener" hidden>or apply for the January cohort &rarr;</a>
+        <span class="note">&rarr; or bring your team</span>
+        <a class="cta" href="/?source=intro-abhishek#apply" target="_blank" rel="noopener">Apply for the January cohort &rarr;</a>
       </div>
     </div>
+    </div>
   </section>
+</main>
 
-  <div class="foot">
-    <span>Vadym Klymov, author of the intensive and lead expert. Lana Duntau, program lead. Vadym is in Dubai until 24 Dec 2026, and again from 18 Jan 2027.</span>
+<footer>
+  <div class="wrap">
+    <span>Vadym Klymov, author of the intensive and lead expert. Lana Duntau, program lead.</span>
     <a href="/" target="_blank" rel="noopener">becomeainative.io</a>
   </div>
-</main>
+</footer>
 <script>
   (function () {
-    // The Calendly link of Vadym. When it is set, the main button books a 15-minute call,
-    // and the link under it goes to the application form.
-    var CALL_URL = "";
-
-    var name = window.bainIntroName || "";
     // Without ?name= in the link, the page shows "Abhishek".
+    var name = window.bainIntroName || "";
+    if (!name) return;
     var ns = document.querySelectorAll("[data-name]");
-    for (var i = 0; i < ns.length; i++) if (name) ns[i].textContent = name;
-
-    if (CALL_URL) {
-      var c = document.querySelector("[data-call]");
-      c.href = CALL_URL;
-      c.innerHTML = "Book a 15-minute call with Vadym &rarr;";
-      document.querySelector("[data-apply]").hidden = false;
-    }
+    for (var i = 0; i < ns.length; i++) ns[i].textContent = name;
   })();
 </script>
 </body>
