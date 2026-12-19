@@ -1922,14 +1922,19 @@ async function loadAll() {
     }
   };
   // The lead table reads one page from the server (crm.lead_list, Vadym, 19 Dec 2026). The load reads no lead list.
-  const [runs, accounts, tagDefinitions] = await Promise.all([
-    readAll('sync_runs', 'id,source,account_id,status,finished_at,error', ['id']),
+  // The sync health needs only the recent runs: each source has about 100 runs a day, 1000 runs are about 2.5 days.
+  const readRuns = async () => {
+    const {data, error} = await timed('sync_runs (last 1000)', sb.from('sync_runs').select('id,source,account_id,status,finished_at,error').order('id', {ascending: false}).limit(1000));
+    if (error) throw dbError(error);
+    return data;
+  };
+  const [recentRuns, accounts, tagDefinitions] = await Promise.all([
+    readRuns(),
     readAll('kanbox_accounts', 'id,person', ['id']),
     checkedRead('Tag catalog', 'tags', 'tag,scope,weight,description,blocks_next_action', ['tag'])
   ]);
   if (version !== authVersion) return;
   setHealth('Database', true, `Read at ${new Date().toLocaleTimeString()} in ${Math.round(performance.now() - t0)} ms.`);
-  const recentRuns = runs.slice().reverse();
   syncHealth('kanbox', 'Kanbox sync', recentRuns, accounts);
   syncHealth('tally', 'Tally sync', recentRuns, accounts);
   setBainStages(tagDefinitions);
@@ -1937,8 +1942,9 @@ async function loadAll() {
   $('country-filter').hidden = listScope !== 'all';  // the lead table has the Location column filter
   reportLeadsRead = null;
   presetCounts.clear();
-  void refreshCounts();
-  void refreshOptions();
+  // The preset numbers and the filter options each read all people. In parallel with the first page, the three calls
+  // took 10 s each. As a result, the first page goes first, then the numbers, then the options (19 Dec 2026).
+  afterFirstPage = async () => { await refreshCounts(); await refreshOptions(); };
   renderColumnPicker();
   if (listScope === 'bain') renderHead();
   $('start').hidden = true; $('app').hidden = false; $('act').hidden = false;
@@ -1958,6 +1964,7 @@ async function loadAll() {
     if (Object.keys(fromUrl).length) setFilters(fromUrl, false);
     else { const p = presets.find(x => x.name === 'Human review') || DEFAULT_PRESETS.find(x => x.name === 'Human review'); lastPreset = p.name; setFilters(p.filters, false); }
   }
+  if (listScope !== 'bain' && afterFirstPage) { const next = afterFirstPage; afterFirstPage = null; void next(); }
   if (listScope === 'all') { renderCountryOptions(); void loadCountries(); queueContactSearch(); }
   else { renderCountryOptions(); render(); if (current) openLead(current); }
 }
@@ -2008,7 +2015,7 @@ function clearCRM() {
   $('activity-query').value = ''; $('activity-field').value = 'all';
   for (const id of ['activity-cols', 'activity-head', 'activity-rows', 'activity-status', 'activity-pager']) $(id).replaceChildren();
   $('source-nav').hidden = true; $('report-content').hidden = true; $('report-status').innerHTML = '';
-  leads = []; current = null; listTotal = 0; listRequest++; setBusy(false); presetCounts.clear(); listOptions = null; reportLeads = []; reportLeadsRead = null;
+  leads = []; current = null; listTotal = 0; listRequest++; setBusy(false); presetCounts.clear(); listOptions = null; afterFirstPage = null; reportLeads = []; reportLeadsRead = null;
   activeCard = null; contactRows = []; contactRequest++; allCountries = null; countryRequest = null;
   directoryAvailable = false;
   countrySelection.clear(); owners.clear(); nextActions.clear(); confidenceSelection = null;
@@ -2884,7 +2891,7 @@ function renderFunnel() {
     };
     el.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === el) { e.preventDefault(); applyPreset(p); } };
   });
-  if (!countsPending && presets.some(p => !presetCounts.has(filtersKey(p.filters)))) void refreshCounts();
+  if (!countsPending && !afterFirstPage && presets.some(p => !presetCounts.has(filtersKey(p.filters)))) void refreshCounts();
   const last = presets.find(p => p.name === lastPreset);
   const changed = last && filtersKey(last.filters) !== now;
   // "Clear all filters" sets all filters of the lead table to off (Vadym, 11 Dec 2026).
@@ -2951,7 +2958,7 @@ async function refreshCounts() {
   if (request === countsRequest && version === authVersion) renderFunnel();
 }
 // The options of the column filters with the number of people.
-let listOptions = null;
+let listOptions = null, afterFirstPage = null;
 async function refreshOptions() {
   const version = authVersion;
   const {data, error} = await timed('lead_list_options (filter options)', sb.rpc('lead_list_options'));
@@ -2979,6 +2986,7 @@ function renderRows(delay = 0) {
     }));
     if (request !== listRequest || version !== authVersion) return;
     setBusy(false);
+    if (afterFirstPage) { const next = afterFirstPage; afterFirstPage = null; void next(); }
     if (error) {
       const message = dbError(error).message;
       setHealth('Lead list', false, message);
