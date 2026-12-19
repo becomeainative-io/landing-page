@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- Personal page for the people that partner Abhishek introduces. A copy of the JOBCATCHR one-pager
+<!-- The offer page for partner Abhishek. With ?name= the page shows that name instead of "Abhishek". A copy of the JOBCATCHR one-pager
      (becomeainative.io-main-project: content/sales/partners/jobcatchr/offer-one-pager.html) with the text for Abhishek.
      Not in sitemap.xml, noindex. Link: /intro/abhishek/?pid=<public ID>&name=<first name> -->
 <script>
@@ -26,10 +26,10 @@
 </script>
 <title>Become AI Native: the intensive for experienced managers</title>
 <meta name="robots" content="noindex, nofollow">
-<meta name="description" content="Abhishek thought that you should meet Vadym. The 30-day intensive for experienced managers, on one page.">
+<meta name="description" content="The 30-day intensive for experienced managers, on one page.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Become AI Native">
-<meta property="og:title" content="Abhishek thought that you should meet Vadym">
+<meta property="og:title" content="Become AI Native: the intensive for experienced managers">
 <meta property="og:description" content="The 30-day intensive where experienced managers become AI-native by doing their real work in an AI environment.">
 <meta property="og:image" content="https://becomeainative.io/shared/og/home.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -106,12 +106,12 @@ td:first-child{font-weight:700;width:19%}
 <main class="sheet">
   <div class="top">
     <a class="logo" href="/" target="_blank" rel="noopener" style="color:inherit;text-decoration:none">become<span>ai native</span></a>
-    <div class="meta">Prepared for <span data-name>you</span>, introduced by Abhishek, Dec 2026</div>
+    <div class="meta">Prepared for <span data-name>Abhishek</span>, Dec 2026</div>
   </div>
 
   <div class="hero">
     <div>
-      <p class="hi"><b data-greeting>Hello,</b> Abhishek thought that you should meet Vadym. This page tells you about our intensive in 3 minutes.</p>
+      <p class="hi"><b>Hi, <span data-name>Abhishek</span></b></p>
       <h1>Stop <s style="color:var(--struck);text-decoration-color:var(--pen)">studying</s> AI. <span class="hl">Start working AI-native.</span></h1>
       <p class="lead">The 30-day intensive where experienced managers become AI-native by doing their real work in an AI environment, from Day 1. You stop copying text into a chat window. You run your work through AI agents that are connected to Jira, Confluence, Slack, data and documents.</p>
     </div>
@@ -198,10 +198,9 @@ td:first-child{font-weight:700;width:19%}
     var CALL_URL = "";
 
     var name = window.bainIntroName || "";
-    var n = document.querySelector("[data-name]");
-    if (n && name) n.textContent = name;
-    var g = document.querySelector("[data-greeting]");
-    if (g && name) g.textContent = "Hi " + name + ",";
+    // Without ?name= in the link, the page shows "Abhishek".
+    var ns = document.querySelectorAll("[data-name]");
+    for (var i = 0; i < ns.length; i++) if (name) ns[i].textContent = name;
 
     if (CALL_URL) {
       var c = document.querySelector("[data-call]");
