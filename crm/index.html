@@ -388,6 +388,12 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
     </section>
     <section id="contacts" aria-label="CRM: contacts and actions">
     <div id="contact-list">
+    <label class="list-view" id="list-scope" hidden>Contacts
+      <select id="contact-scope">
+        <option value="bain">BAIN leads</option>
+        <option value="all">All contacts</option>
+      </select>
+    </label>
     <div class="presets" id="funnel" aria-label="Presets"></div>
     <div class="preset-tools" id="preset-tools"></div>
     <div class="filters">
@@ -1912,6 +1918,8 @@ async function loadAll() {
   notesByPerson = groupNotes(noteRows);
   leads = rows.map(toBainLead).sort((a, b) => a.name.localeCompare(b.name));
   directoryAvailable = hasDirectory;
+  // All contacts: all people of the CRM, also people without a BAIN tag. The server reads 100 rows for each page (Vadym, 19 Dec 2026).
+  $('list-scope').hidden = !hasDirectory;
   $('country-filter').hidden = !hasDirectory || listScope !== 'all';  // the lead table has the Location column filter
   if (!hasDirectory) {
     countrySelection.clear();
@@ -2104,6 +2112,7 @@ function setListScope(scope, read = true) {
   const all = scope === 'all';
   contactRequest++;
   contactRows = []; contactPage = 0; page = 0;
+  $('contact-scope').value = scope;
   $('q').placeholder = all ? 'Search name, company, city, LinkedIn' : 'Search name, company, LinkedIn, title, last messages';
   $('country-filter').hidden = !all || !directoryAvailable;
   for (const id of ['funnel', 'preset-tools', 'f-status', 'cols']) $(id).hidden = all;
@@ -2118,6 +2127,8 @@ function setListScope(scope, read = true) {
     render();
   }
 }
+
+$('contact-scope').onchange = e => { if (e.target.value !== listScope) setListScope(e.target.value); };
 
 function queueContactSearch(delay = 0) {
   if (!sessionUser || listScope !== 'all') return;
