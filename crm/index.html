@@ -323,7 +323,7 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
   </section>
   <div id="crm-loading" hidden>
     <label for="load-progress" id="load-count">Loading CRM, 0 requests complete</label>
-    <progress id="load-progress" value="0" max="54"></progress>
+    <progress id="load-progress" value="0" max="6"></progress>
   </div>
   <section id="start" hidden>
     <h2>The database did not answer</h2>
@@ -388,12 +388,6 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
     </section>
     <section id="contacts" aria-label="CRM: contacts and actions">
     <div id="contact-list">
-    <label class="list-view" id="list-scope" hidden>Contacts
-      <select id="contact-scope">
-        <option value="bain">BAIN leads</option>
-        <option value="all">All contacts</option>
-      </select>
-    </label>
     <div class="presets" id="funnel" aria-label="Presets"></div>
     <div class="preset-tools" id="preset-tools"></div>
     <div class="filters">
@@ -408,6 +402,9 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
       <!-- Owner, Label, "Lead replied", "Lead wrote last" and "We wrote last" are column filters of the table since 15 Dec 2026. -->
       <select id="f-status" title="Show the leads with the tag bain:stop, with the tag bain:pause, or with neither">
         <option value="">All statuses</option><option value="not-stop">Not stopped or paused</option><option value="pause">Pause</option><option value="stop">Stop</option>
+      </select>
+      <select id="f-bain" aria-label="People" title="Show all people of the CRM, only the people with a BAIN tag, or only the people without a BAIN tag">
+        <option value="">All people</option><option value="yes">BAIN leads</option><option value="no">Not BAIN leads</option>
       </select>
       <span class="count mono" id="count" role="status"></span>
     </div>
@@ -841,8 +838,33 @@ function segmentOf(lead) {
   return sortedTags(lead.tags).find(t => QUAL.test(t)) || 'No role tag';
 }
 
+// The reports need all BAIN leads with their open actions, notes and owners. The lead table does not read them since
+// 19 Dec 2026, so the first report reads them one time. A new load of the CRM reads them again.
+let reportLeads = [], reportLeadsRead = null;
+function loadReportLeads() {
+  if (reportLeadsRead) return reportLeadsRead;
+  const version = authVersion;
+  const read = reportLeadsRead = (async () => {
+    const bainTags = [...TAG_DEFS.values()].filter(t => t.scope === 'bain').map(t => t.tag);
+    const [rows, actions, ownerRows, noteRows] = await Promise.all([
+      readAll('crm_bain_leads', BAIN_COLUMNS, ['person_id']),
+      readAll('next_actions_with_confidence', `${ACTION_COLUMNS},confidence,confidence_reason,judge_score,judge,judge_error`, ['id'], q => q.in('status', OPEN_ACTION)).catch(() => []),
+      bainTags.length ? readAll('people', 'id,owner', ['id'], q => q.overlaps('tags', bainTags)).catch(() => []) : [],
+      readAll('notes', NOTE_COLUMNS, ['id']).catch(() => [])
+    ]);
+    if (version !== authVersion) throw new Error('The session changed. Sign in again.');
+    nextActions = new Map(actions.filter(a => OPEN_ACTION.includes(a.status)).map(a => [a.person_id, a]));
+    owners = new Map(ownerRows.map(p => [p.id, p.owner]));
+    notesByPerson = groupNotes(noteRows);
+    reportLeads = rows.map(r => toBainLead(r)).sort((a, b) => a.name.localeCompare(b.name));
+    return reportLeads;
+  })();
+  read.catch(() => { if (reportLeadsRead === read) reportLeadsRead = null; });
+  return read;
+}
 async function readSource(source, bounds) {
   const span = readBounds(bounds);
+  const leads = await loadReportLeads();
   if (source === 'linkedin') {
     const [messages, accounts] = await Promise.all([
       readAll('crm_messages', 'account_id,message_id,conversation_id,linkedin_plain_id,created_at,from_lead,text,attachment_name',
@@ -1423,9 +1445,9 @@ function renderSource(data, bounds) {
   reportRows = rows.slice().reverse();
   const ctx = {
     kept, outcomes: data.outcomes || new Map(),
-    leads: kept && source === 'linkedin' ? leads.filter(l => l.account === kept) : leads,
-    byPlain: new Map(leads.filter(l => l.plainId).map(l => [String(l.plainId), l])),
-    byPerson: new Map(leads.filter(l => l.personId != null).map(l => [String(l.personId), l]))
+    leads: kept && source === 'linkedin' ? reportLeads.filter(l => l.account === kept) : reportLeads,
+    byPlain: new Map(reportLeads.filter(l => l.plainId).map(l => [String(l.plainId), l])),
+    byPerson: new Map(reportLeads.filter(l => l.personId != null).map(l => [String(l.personId), l]))
   };
   const impl = SOURCE_REPORT[source];
   const now = impl.kpis(rows, ctx), prior = compare ? impl.kpis(before, ctx) : null;
@@ -1815,7 +1837,7 @@ async function openRecordContact(e) {
   const button = e.target.closest('button');
   if (!button) return;
   const {reportPerson: person, reportLinkedin: linkedinId, leadId} = button.dataset;
-  if (leadId) { const lead = leads.find(l => l.id === leadId); if (lead) openLead(lead.id, lead); return; }
+  if (leadId) { const lead = [...leads, ...reportLeads].find(l => l.id === leadId); if (lead) openLead(lead.id, lead); return; }
   if (!person && !linkedinId) return;
   const version = authVersion, request = ++contactLookup, source = reportSource;
   const open = lead => {
@@ -1824,7 +1846,7 @@ async function openRecordContact(e) {
   };
   button.disabled = true;
   try {
-    const known = leads.find(l => person ? String(l.personId) === String(person) : String(l.plainId) === String(linkedinId));
+    const known = [...leads, ...reportLeads].find(l => person ? String(l.personId) === String(person) : String(l.plainId) === String(linkedinId));
     if (known) { open(known); return; }
     const column = person ? 'person_id' : 'linkedin_plain_id';
     const value = person || linkedinId;
@@ -1858,17 +1880,19 @@ function toLead(r) {
   l.hay = [l.name, l.company, l.plainId, l.publicId, l.headline, l.job, l.location, l.city, ...l.tags, r.lead_text, r.us_text].join(' ').toLowerCase();
   return l;
 }
-function toBainLead(r) {
+// own: {notes, action, owner} of a row of crm.lead_list. Without it, the maps of the report leads give them.
+function toBainLead(r, own = null) {
+  if (typeof own !== 'object') own = null;  // Array.map gives the index as the second argument
   const l = toLead(r);
   l.stopped = STOP_TAGS.some(t => l.tags.includes(t)) || HOLD_TAGS.some(t => l.tags.includes(t));
   l.paused = HOLD_TAGS.some(t => l.tags.includes(t)) && !STOP_TAGS.some(t => l.tags.includes(t));
-  l.notes = l.personId != null ? notesByPerson.get(l.personId) || [] : [];
+  l.notes = own ? own.notes : l.personId != null ? notesByPerson.get(l.personId) || [] : [];
   l.notesAt = l.notes[0]?.created_at || '';
   l.hay += ' ' + [l.personId ?? '', ...l.notes.map(n => n.text)].join(' ').toLowerCase();
-  l.nextAction = l.personId != null ? nextActions.get(l.personId) || null : null;
+  l.nextAction = own ? own.action : l.personId != null ? nextActions.get(l.personId) || null : null;
   l.nextDue = l.nextAction?.due_at || '';
   // crm.people.owner (people-owner.sql): the account with the most recent conversation, where the lead is a connection.
-  l.owner = (l.personId != null && owners.get(l.personId)) || NO_OWNER;
+  l.owner = own ? own.owner || NO_OWNER : (l.personId != null && owners.get(l.personId)) || NO_OWNER;
   if (l.stopped) { l.leadLast = false; l.hay += l.paused ? ' pause' : ' stop'; }
   return l;
 }
@@ -1888,24 +1912,11 @@ async function loadAll() {
       throw e;
     }
   };
-  let hasDirectory = true;
-  const tagRead = checkedRead('Tag catalog', 'tags', 'tag,scope,weight,description,blocks_next_action', ['tag']);
-  const [rows, runs, accounts, tagDefinitions, actions, ownerRows, noteRows] = await Promise.all([
-    checkedRead('Lead list', 'crm_bain_leads', BAIN_COLUMNS, ['person_id']).catch(e => {
-      if (e.code !== 'PGRST205' && e.code !== '42P01') throw e;
-      hasDirectory = false;
-      return checkedRead('Lead list', 'crm_leads', BAIN_COLUMNS.replace(',country,city,', ','), ['person_id']);
-    }),
+  // The lead table reads one page from the server (crm.lead_list, Vadym, 19 Dec 2026). The load reads no lead list.
+  const [runs, accounts, tagDefinitions] = await Promise.all([
     readAll('sync_runs', 'id,source,account_id,status,finished_at,error', ['id']),
     readAll('kanbox_accounts', 'id,person', ['id']),
-    tagRead,
-    // If crm.next_actions is not readable, the Health panel shows it and the rest of the CRM works.
-    checkedRead('Next actions', 'next_actions_with_confidence', `${ACTION_COLUMNS},confidence,confidence_reason,judge_score,judge,judge_error`, ['id'], q => q.in('status', OPEN_ACTION)).catch(() => []),
-    tagRead.then(definitions => {
-      const tags = definitions.filter(t => t.scope === 'bain').map(t => t.tag);
-      return tags.length ? readAll('people', 'id,owner', ['id'], q => q.overlaps('tags', tags)) : [];
-    }).catch(() => []),
-    readAll('notes', NOTE_COLUMNS, ['id']).catch(() => [])
+    checkedRead('Tag catalog', 'tags', 'tag,scope,weight,description,blocks_next_action', ['tag'])
   ]);
   if (version !== authVersion) return;
   setHealth('Database', true, `Read at ${new Date().toLocaleTimeString()} in ${Math.round(performance.now() - t0)} ms.`);
@@ -1913,18 +1924,12 @@ async function loadAll() {
   syncHealth('kanbox', 'Kanbox sync', recentRuns, accounts);
   syncHealth('tally', 'Tally sync', recentRuns, accounts);
   setBainStages(tagDefinitions);
-  nextActions = new Map(actions.filter(a => OPEN_ACTION.includes(a.status)).map(a => [a.person_id, a]));
-  owners = new Map(ownerRows.map(p => [p.id, p.owner]));
-  notesByPerson = groupNotes(noteRows);
-  leads = rows.map(toBainLead).sort((a, b) => a.name.localeCompare(b.name));
-  directoryAvailable = hasDirectory;
-  // All contacts: all people of the CRM, also people without a BAIN tag. The server reads 100 rows for each page (Vadym, 19 Dec 2026).
-  $('list-scope').hidden = !hasDirectory;
-  $('country-filter').hidden = !hasDirectory || listScope !== 'all';  // the lead table has the Location column filter
-  if (!hasDirectory) {
-    countrySelection.clear();
-    if (listScope === 'all') setListScope('bain', false);
-  }
+  directoryAvailable = true;
+  $('country-filter').hidden = listScope !== 'all';  // the lead table has the Location column filter
+  reportLeadsRead = null;
+  presetCounts.clear();
+  void refreshCounts();
+  void refreshOptions();
   renderColumnPicker();
   if (listScope === 'bain') renderHead();
   $('start').hidden = true; $('app').hidden = false; $('act').hidden = false;
@@ -1937,7 +1942,13 @@ async function loadAll() {
   else void loadReport();
   allCountries = null;
   // The first load takes the filters from the URL. After that, each change of a filter writes the URL.
-  if (!urlFiltersRead) { urlFiltersRead = true; if (location.search) setFilters(queryToFilters(location.search), false); }
+  // Without filters in the URL, the CRM opens the preset Human review (Vadym, 19 Dec 2026).
+  if (!urlFiltersRead) {
+    urlFiltersRead = true;
+    const fromUrl = location.search ? normFilters(queryToFilters(location.search)) : {};
+    if (Object.keys(fromUrl).length) setFilters(fromUrl, false);
+    else { const p = presets.find(x => x.name === 'Human review') || DEFAULT_PRESETS.find(x => x.name === 'Human review'); lastPreset = p.name; setFilters(p.filters, false); }
+  }
   if (listScope === 'all') { renderCountryOptions(); void loadCountries(); queueContactSearch(); }
   else { renderCountryOptions(); render(); if (current) openLead(current); }
 }
@@ -1988,7 +1999,7 @@ function clearCRM() {
   $('activity-query').value = ''; $('activity-field').value = 'all';
   for (const id of ['activity-cols', 'activity-head', 'activity-rows', 'activity-status', 'activity-pager']) $(id).replaceChildren();
   $('source-nav').hidden = true; $('report-content').hidden = true; $('report-status').innerHTML = '';
-  leads = []; current = null;
+  leads = []; current = null; listTotal = 0; listRequest++; presetCounts.clear(); listOptions = null; reportLeads = []; reportLeadsRead = null;
   activeCard = null; contactRows = []; contactRequest++; allCountries = null; countryRequest = null;
   directoryAvailable = false;
   countrySelection.clear(); owners.clear(); nextActions.clear(); confidenceSelection = null;
@@ -2112,7 +2123,6 @@ function setListScope(scope, read = true) {
   const all = scope === 'all';
   contactRequest++;
   contactRows = []; contactPage = 0; page = 0;
-  $('contact-scope').value = scope;
   $('q').placeholder = all ? 'Search name, company, city, LinkedIn' : 'Search name, company, LinkedIn, title, last messages';
   $('country-filter').hidden = !all || !directoryAvailable;
   for (const id of ['funnel', 'preset-tools', 'f-status', 'cols']) $(id).hidden = all;
@@ -2127,8 +2137,6 @@ function setListScope(scope, read = true) {
     render();
   }
 }
-
-$('contact-scope').onchange = e => { if (e.target.value !== listScope) setListScope(e.target.value); };
 
 function queueContactSearch(delay = 0) {
   if (!sessionUser || listScope !== 'all') return;
@@ -2176,7 +2184,7 @@ function queueContactSearch(delay = 0) {
    A preset and the URL keep the same object, so that a preset and a link give the same table (Vadym, 10 Dec 2026). */
 const FILTER_LISTS = ['locationsIn', 'locationsOut', 'tagsIn', 'tagsOut', 'typeIn', 'typeOut', 'statusIn', 'statusOut',
   'ownersIn', 'ownersOut', 'labelsIn', 'labelsOut', 'notesIn', 'notesOut', 'leadIn', 'leadOut', 'usIn', 'usOut'];
-const FILTER_TEXTS = ['q', 'name', 'status', 'actionFrom', 'actionTo', 'connectedFrom', 'connectedTo'];
+const FILTER_TEXTS = ['q', 'name', 'status', 'bain', 'actionFrom', 'actionTo', 'connectedFrom', 'connectedTo'];
 // The filters before 15 Dec 2026, in old presets and links: owner, label, replied, leadLast, usLast.
 // They become the column filters Owner, Label and Last from lead / Last from us.
 const LEGACY_TEXTS = ['owner', 'label', 'replied'];
@@ -2194,7 +2202,7 @@ function legacyFilters(f) {
 }
 function currentFilters() {
   return {
-    q: $('q').value.trim(), name: nameFilter, status: $('f-status').value,
+    q: $('q').value.trim(), name: nameFilter, status: $('f-status').value, bain: $('f-bain').value,
     ownersIn: [...ownerSelection], ownersOut: [...ownerExclusion], labelsIn: [...labelSelection], labelsOut: [...labelExclusion],
     notesIn: [...notesSelection], notesOut: [...notesExclusion], leadIn: [...leadMsgSelection], leadOut: [...leadMsgExclusion],
     usIn: [...usMsgSelection], usOut: [...usMsgExclusion], connectedFrom: connectedRange?.from || '', connectedTo: connectedRange?.to || '',
@@ -2239,11 +2247,10 @@ function leadMatcher(f) {
     anyOk(...owners, [l.owner]) && anyOk(...labels, labelKeys(l)) && anyOk(...notes, notesKeys(l)) &&
     anyOk(...leadMsg, leadMsgKeys(l)) && anyOk(...usMsg, usMsgKeys(l));
 }
-function filtered() { return leads.filter(leadMatcher(currentFilters())); }
 // Sets all filters of the lead table from one object. An empty object clears all filters.
 function setFilters(f, draw = true) {
   const s = normFilters(f);
-  $('q').value = s.q || ''; $('f-status').value = s.status || '';
+  $('q').value = s.q || ''; $('f-status').value = s.status || ''; $('f-bain').value = s.bain || '';
   nameFilter = s.name || '';
   connectedRange = s.connectedFrom || s.connectedTo ? {from: s.connectedFrom || '', to: s.connectedTo || ''} : null;
   const fill = (target, k) => { target.clear(); (s[k] || []).forEach(v => target.add(v)); };
@@ -2400,7 +2407,7 @@ function openEditor(id, button) {
     <button class="btn" type="button" data-edit-cancel>Cancel</button></div>`;
   form.onclick = e => e.stopPropagation();
   button.closest('.act-btns').replaceWith(form);
-  form.querySelector('[data-edit-cancel]').onclick = () => inTable ? renderRows() : rerenderCard(card);
+  form.querySelector('[data-edit-cancel]').onclick = () => inTable ? drawRows() : rerenderCard(card);
   form.onsubmit = e => { e.preventDefault(); void saveEdit(a, form); };
   form.elements.text.focus();
 }
@@ -2418,7 +2425,7 @@ async function saveEdit(a, form) {
   // The old action is canceled. The new approved action is the next action of the person.
   nextActions.set(data.person_id, data);
   for (const l of leads) if (l.personId === data.person_id) { l.nextAction = data; l.nextDue = data.due_at; }
-  renderRows();
+  drawRows(); renderRows(); void refreshCounts();
   // Update the open card only when it shows the same person.
   const card = activeCard, l = card?.lead;
   if (!l || l.personId !== data.person_id) return;
@@ -2451,7 +2458,7 @@ async function cancelMessage(id, button, type = 'send_message') {
     if (l.nextAction?.id === id) { nextActions.delete(l.personId); l.nextAction = null; l.nextDue = ''; }
     for (const a of l.personActions || []) if (a.id === id) a.status = 'canceled';
   }
-  renderRows();
+  drawRows(); renderRows(); void refreshCounts();
   const card = activeCard;
   if (card && (card.lead.nextAction?.id === id || (card.lead.personActions || []).some(a => a.id === id))) {
     if (card.lead.nextAction?.id === id) card.lead.nextAction = null;
@@ -2477,7 +2484,7 @@ async function setApproval(id, approve, button) {
     if (l.nextAction?.id === id) l.nextAction.status = data;
     for (const a of l.personActions || []) if (a.id === id) a.status = data;
   }
-  renderRows();
+  drawRows(); renderRows(); void refreshCounts();
   const card = activeCard;
   if (card && (card.lead.nextAction?.id === id || (card.lead.personActions || []).some(a => a.id === id))) {
     renderConv(card.lead);
@@ -2525,7 +2532,7 @@ function renderColumnPicker() {
     cb.checked ? shown.add(cb.dataset.col) : shown.delete(cb.dataset.col);
     choices[cb.dataset.col] = cb.checked;
     try { localStorage.setItem(COLS_KEY, JSON.stringify(choices)); } catch (e) {}
-    renderHead(); renderRows();
+    renderHead(); drawRows();
   });
 }
 function renderHead() {
@@ -2642,12 +2649,12 @@ const COL_FILTERS = {
     search: tag => `${tag} ${TAG_DESC.get(tag) || ''}`},
   'f-action': {selection: actionSelection, exclusion: actionExclusion, options: () => byName(ACTION_TYPE_FILTERS), name: 'Next action'},
   'f-astatus': {selection: actionStatusSelection, exclusion: actionStatusExclusion, options: () => byName(ACTION_STATUS_FILTERS), name: 'Next action status'},
-  'f-location': {selection: locationSelection, exclusion: locationExclusion, options: () => valueOptions(l => [l.location], locationLabel, locationSelection, locationExclusion), name: 'Location'},
-  'f-owner': {selection: ownerSelection, exclusion: ownerExclusion, options: () => valueOptions(l => [l.owner], v => v || 'No owner', ownerSelection, ownerExclusion), name: 'Owner'},
-  'f-labels': {selection: labelSelection, exclusion: labelExclusion, options: () => valueOptions(labelKeys, v => v || 'No label', labelSelection, labelExclusion), name: 'Label'},
-  'f-notes': {selection: notesSelection, exclusion: notesExclusion, options: () => valueOptions(notesKeys, v => NOTES_NAMES[v] || v, notesSelection, notesExclusion), name: 'Notes'},
-  'f-leadmsg': {selection: leadMsgSelection, exclusion: leadMsgExclusion, options: () => valueOptions(leadMsgKeys, v => LEAD_MSG_NAMES[v] || v, leadMsgSelection, leadMsgExclusion), name: 'Last from lead'},
-  'f-usmsg': {selection: usMsgSelection, exclusion: usMsgExclusion, options: () => valueOptions(usMsgKeys, v => US_MSG_NAMES[v] || v, usMsgSelection, usMsgExclusion), name: 'Last from us'}
+  'f-location': {selection: locationSelection, exclusion: locationExclusion, options: () => valueOptions('location', locationLabel, locationSelection, locationExclusion), name: 'Location'},
+  'f-owner': {selection: ownerSelection, exclusion: ownerExclusion, options: () => valueOptions('owner', v => v || 'No owner', ownerSelection, ownerExclusion), name: 'Owner'},
+  'f-labels': {selection: labelSelection, exclusion: labelExclusion, options: () => valueOptions('labels', v => v || 'No label', labelSelection, labelExclusion), name: 'Label'},
+  'f-notes': {selection: notesSelection, exclusion: notesExclusion, options: () => valueOptions('notes', v => NOTES_NAMES[v] || v, notesSelection, notesExclusion), name: 'Notes'},
+  'f-leadmsg': {selection: leadMsgSelection, exclusion: leadMsgExclusion, options: () => valueOptions('lead', v => LEAD_MSG_NAMES[v] || v, leadMsgSelection, leadMsgExclusion), name: 'Last from lead'},
+  'f-usmsg': {selection: usMsgSelection, exclusion: usMsgExclusion, options: () => valueOptions('us', v => US_MSG_NAMES[v] || v, usMsgSelection, usMsgExclusion), name: 'Last from us'}
 };
 const locationLabel = location => location || 'Location unknown';
 // All options of all filters are in alphabetical order (Vadym, 12 Dec 2026).
@@ -2655,13 +2662,12 @@ const locationLabel = location => location || 'Location unknown';
 const byName = opts => [...opts].sort((a, b) => Number(a[0] === 'none') - Number(b[0] === 'none') || a[1].localeCompare(b[1]));
 // The options of Tags: all tags of the leads with the number of leads.
 function tagOptions() {
-  return valueOptions(l => l.tags, t => t, stageSelection, stageExclusion);
+  return valueOptions('tags', t => t, stageSelection, stageExclusion);
 }
-// The options of Location and Tags: each value of the leads with its number of leads, and the values of the filter.
-// get gives the values of one lead as an array.
-function valueOptions(get, label, selection, exclusion) {
-  const counts = new Map();
-  for (const l of leads) for (const v of new Set(get(l))) counts.set(v, (counts.get(v) || 0) + 1);
+// The options of a column filter: each value with its number of people (all people of the CRM, crm.lead_list_options),
+// and the values of the filter. kind is the key in the answer of crm.lead_list_options.
+function valueOptions(kind, label, selection, exclusion) {
+  const counts = new Map(listOptions?.[kind] || []);
   for (const v of [...selection, ...exclusion]) if (!counts.has(v)) counts.set(v, 0);
   return [...counts].map(([v, n]) => [v, label(v), n])
     .sort((a, b) => Number(!a[0]) - Number(!b[0]) || a[1].localeCompare(b[1]));
@@ -2782,7 +2788,9 @@ const PARTNER = 'bain:partner';
 const CLOSED_TAGS = ['bain:paid', PAUSE, PARTNER, ...STOP_TAGS];
 // The LinkedIn locations of Dubai (Vadym, 12 Dec 2026).
 const DUBAI_LOCATIONS = ['Dubai, Dubai, United Arab Emirates', 'Dubai, United Arab Emirates'];
-const DEFAULT_PRESETS = [
+// Each default preset shows only the BAIN leads (bain: yes), as before 19 Dec 2026, when the table had only the BAIN leads.
+const withBain = list => list.map(p => ({...p, filters: {bain: 'yes', ...p.filters}}));
+const DEFAULT_PRESETS = withBain([
   {name: 'Pre-interest', filters: {leadIn: ['never'], tagsOut: ['bain:research', 'bain:quiz', 'bain:applied', ...CLOSED_TAGS]}},
   {name: 'Interested', filters: {leadIn: ['replied'], tagsOut: ['bain:research', 'bain:quiz', 'bain:applied', ...CLOSED_TAGS]}},
   {name: 'Research filled', filters: {tagsIn: ['bain:research'], tagsOut: ['bain:quiz', 'bain:applied', ...CLOSED_TAGS]}},
@@ -2800,10 +2808,11 @@ const DEFAULT_PRESETS = [
   {name: 'Send message, proposed', filters: {typeIn: ['send_message'], statusIn: ['proposed']}},
   // All approved messages that wait for bain send approved messages, also the automatic retries (Vadym, 15 Dec 2026).
   {name: 'Send message, approved', filters: {typeIn: ['send_message'], statusIn: SEND_ACTION}}
-];
+]);
 // Default presets that came after the first version. A browser with saved presets gets each of them one time.
 // If you delete such a preset, it does not come back.
 const PRESETS_ADDED_KEY = 'bain-crm2-presets-added';
+const PRESETS_BAIN_KEY = 'bain-crm2-presets-bain';
 const ADDED_PRESETS = ['Human review', 'Send message, proposed', 'Send message, approved', 'Partners'];
 let presets = DEFAULT_PRESETS;
 try {
@@ -2821,7 +2830,7 @@ try {
   // A preset "Proposed" with other filters is your own preset: it does not change.
   const replaced = DEFAULT_PRESETS.find(p => p.name === 'Send message, proposed');
   if (!presets.some(p => p.name === replaced.name)) {
-    presets = presets.map(p => p.name === 'Proposed' && JSON.stringify(p.filters) === '{"statusIn":["proposed"]}' ? replaced : p);
+    presets = presets.map(p => p.name === 'Proposed' && (JSON.stringify(p.filters) === '{"statusIn":["proposed"]}' || JSON.stringify(p.filters) === '{"bain":"yes","statusIn":["proposed"]}') ? replaced : p);
   }
   const added = new Set(JSON.parse(localStorage.getItem(PRESETS_ADDED_KEY)) || []);
   const missing = ADDED_PRESETS.filter(name => !added.has(name));
@@ -2831,6 +2840,13 @@ try {
   }
   missing.forEach(name => added.add(name));
   localStorage.setItem(PRESETS_ADDED_KEY, JSON.stringify([...added]));
+  // Since 19 Dec 2026 the table has all people. A preset that was saved before gets "bain": "yes" one time,
+  // so that it shows the same leads as before. A new preset keeps the filter People that you set.
+  if (Array.isArray(saved) && !localStorage.getItem(PRESETS_BAIN_KEY)) {
+    presets = presets.map(p => p.filters.bain ? p : {...p, filters: {bain: 'yes', ...p.filters}});
+    localStorage.setItem(PRESETS_KEY, JSON.stringify(presets));
+  }
+  localStorage.setItem(PRESETS_BAIN_KEY, '1');
 } catch (e) {}
 let lastPreset = null;  // the name of the preset that you clicked last
 function savePresets() { try { localStorage.setItem(PRESETS_KEY, JSON.stringify(presets)); } catch (e) {} }
@@ -2842,11 +2858,11 @@ function applyPreset(p) {
 function renderFunnel() {
   const now = filtersKey(currentFilters());
   $('funnel').innerHTML = presets.map((p, i) => {
-    const ls = leads.filter(leadMatcher(p.filters)), us = ls.filter(l => l.leadLast).length;
+    const c = presetCounts.get(filtersKey(p.filters)), [n, us, lead] = c || ['…', '…', '…'];
     return `<div class="stage${filtersKey(p.filters) === now ? ' on' : ''}" role="button" tabindex="0" data-i="${i}" title="${esc(activeFilters(p.filters).join(', ') || 'No filters')}">
       <button type="button" class="del" data-del="${i}" aria-label="Delete the preset ${esc(p.name)}">&#10005;</button>
-      <div class="n">${ls.length}</div><div class="l">${esc(p.name)}</div>
-      <div class="w"><span class="tag${us ? ' mark' : ''}">${us} waits for us</span> <span class="tag">${ls.filter(l => l.usLast).length} waits for lead</span></div></div>`;
+      <div class="n">${n}</div><div class="l">${esc(p.name)}</div>
+      <div class="w"><span class="tag${c && us ? ' mark' : ''}">${us} waits for us</span> <span class="tag">${lead} waits for lead</span></div></div>`;
   }).join('') || '<div class="stage"><div class="l">No presets. Set the filters and click "Save as preset".</div></div>';
   $('funnel').querySelectorAll('.stage[data-i]').forEach(el => {
     const p = presets[+el.dataset.i];
@@ -2859,6 +2875,7 @@ function renderFunnel() {
     };
     el.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === el) { e.preventDefault(); applyPreset(p); } };
   });
+  if (!countsPending && presets.some(p => !presetCounts.has(filtersKey(p.filters)))) void refreshCounts();
   const last = presets.find(p => p.name === lastPreset);
   const changed = last && filtersKey(last.filters) !== now;
   // "Clear all filters" sets all filters of the lead table to off (Vadym, 11 Dec 2026).
@@ -2894,15 +2911,76 @@ function renderFunnel() {
   };
 }
 /* ---------- pages of the table: 100 leads on each page ---------- */
-// A change of a filter, the stage or the sort shows page 1 again. Other changes (an approval, a save, an open card) keep the page.
+// A change of a filter, the preset or the sort shows page 1 again. Other changes (an approval, a save, an open card) keep the page.
+// The server filters, sorts and counts all people (crm.lead_list, crm-lead-list.sql, Vadym, 19 Dec 2026).
+// The browser has only the leads of the page. leadMatcher stays: crm-lead-list.test.cjs compares the server with it.
 const PAGE_SIZE = 100;
-let page = 0;
-function pageOf(list) {
-  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
-  page = Math.min(page, pages - 1);
-  const from = page * PAGE_SIZE;
-  renderPager(list.length, page, 'leads', next => { page = next; renderRows(); });
-  return list.slice(from, from + PAGE_SIZE);
+let page = 0, listTotal = 0, listRequest = 0, listTimer = null, listLoaded = false;
+// The filters that the server gets: a LinkedIn profile link in the search becomes the profile ID, as in leadMatcher.
+function serverFilters(f = currentFilters()) {
+  const s = normFilters(f);
+  if (s.q) s.q = searchText(s.q);
+  return s;
+}
+// The numbers of the presets: [people, waits for us, waits for the lead] by filtersKey.
+const presetCounts = new Map();
+let countsPending = false, countsRequest = 0;
+async function refreshCounts() {
+  if (!sessionUser) return;
+  const request = ++countsRequest, version = authVersion, list = presets.map(p => p.filters);
+  countsPending = true;
+  try {
+    const {data, error} = await timed('lead_list_counts (preset numbers)', sb.rpc('lead_list_counts', {p_presets: list.map(f => serverFilters(f))}));
+    if (request !== countsRequest || version !== authVersion) return;
+    if (error) throw dbError(error);
+    list.forEach((f, i) => presetCounts.set(filtersKey(f), data[i]));
+  } catch (e) {
+    if (request === countsRequest) setHealth('Lead list', false, `Preset numbers: ${e.message}`);
+  } finally {
+    if (request === countsRequest) countsPending = false;
+  }
+  if (request === countsRequest && version === authVersion) renderFunnel();
+}
+// The options of the column filters with the number of people.
+let listOptions = null;
+async function refreshOptions() {
+  const version = authVersion;
+  const {data, error} = await timed('lead_list_options (filter options)', sb.rpc('lead_list_options'));
+  if (version !== authVersion) return;
+  if (error) { setHealth('Lead list', false, `Filter options: ${dbError(error).message}`); return; }
+  listOptions = data || {};
+  fillColFilters();
+}
+// Reads the page of the table. delay: wait this time for more typing in the search field.
+function renderRows(delay = 0) {
+  if (!sessionUser || listScope !== 'bain') return;
+  clearTimeout(listTimer);
+  const request = ++listRequest, version = authVersion;
+  $('count').textContent = 'Reading…';
+  listTimer = setTimeout(async () => {
+    const t = performance.now();
+    const {data, error} = await timed(`lead_list (page ${page + 1})`, sb.rpc('lead_list', {
+      p_filters: serverFilters(), p_sort: sortKey, p_desc: sortDir === -1, p_offset: page * PAGE_SIZE, p_limit: PAGE_SIZE
+    }));
+    if (request !== listRequest || version !== authVersion) return;
+    if (error) {
+      const message = dbError(error).message;
+      setHealth('Lead list', false, message);
+      $('count').textContent = ''; $('pager').innerHTML = '';
+      $('rows').innerHTML = `<tr><td colspan="${visibleCols().length || 1}" class="empty" role="alert">Could not read the leads. ${esc(message)}
+        <button class="btn" id="retry-leads" type="button">Try again</button></td></tr>`;
+      $('retry-leads').onclick = () => renderRows();
+      return;
+    }
+    setHealth('Lead list', true, `${data.total} people match the filters. Page ${page + 1} read in ${Math.round(performance.now() - t)} ms.`);
+    setHealth('Next actions', true, 'The open actions come with the lead list.');
+    listTotal = data.total;
+    // A page after the last page (for example, after a cancel): show the last page.
+    if (!data.rows.length && page > 0 && data.total) { page = Math.ceil(data.total / PAGE_SIZE) - 1; renderRows(); return; }
+    leads = data.rows.map(r => toBainLead(r, {notes: r.notes || [], action: r.action || null, owner: r.owner}));
+    listLoaded = true;
+    drawRows();
+  }, delay);
 }
 function renderPager(total, index, unit, goToPage) {
   const pages = Math.ceil(total / PAGE_SIZE), from = index * PAGE_SIZE;
@@ -2917,32 +2995,13 @@ function renderPager(total, index, unit, goToPage) {
     $('app').querySelector('.wrap').scrollIntoView({block: 'start'});
   });
 }
-function renderRows() {
-  const key = {tags: 'stageWeight', notes: 'notesAt'}[sortKey] || sortKey;
-  const statusRank = l => { const i = ACTION_STATUS_FILTERS.findIndex(([k]) => k === (l.nextAction?.status || 'none')); return i < 0 ? 99 : i; };
-  const list = filtered().sort((x, y) => {
-    // Next action type: by type, then by date. Next action status: by the order proposed, approved, retry, sending, none.
-    if (key === 'nextAction') {
-      const a = `${x.nextAction?.type || '~'} ${x.nextDue}`, b = `${y.nextAction?.type || '~'} ${y.nextDue}`;
-      return (a < b ? -1 : a > b ? 1 : 0) * sortDir;
-    }
-    if (key === 'actionStatus') return (statusRank(x) - statusRank(y)) * sortDir;
-    if (key === 'actionCreated') {  // leads without an action go last
-      const a = x.nextAction?.created_at || '', b = y.nextAction?.created_at || '';
-      return !a || !b ? Number(!a) - Number(!b) : (a < b ? -1 : a > b ? 1 : 0) * sortDir;
-    }
-    if (key === 'confidence') {  // the sort uses the average
-      const a = scoresOf(x.nextAction).avg, b = scoresOf(y.nextAction).avg;
-      return a == null || b == null ? Number(a == null) - Number(b == null) : (a - b) * sortDir;
-    }
-    const a = x[key] ?? '', b = y[key] ?? '';
-    return (a < b ? -1 : a > b ? 1 : 0) * sortDir;
-  });
-  $('count').textContent = list.length + ' shown';
+function drawRows() {
+  const list = leads;
+  $('count').textContent = listTotal + ' shown';
   updateFilterCount(document.querySelector('#contacts .col-filter[open]'));
   const cols = visibleCols();
-  const shownLeads = list.length ? pageOf(list) : [];
-  $('rows').innerHTML = list.length ? shownLeads.map(l => `
+  renderPager(listTotal, page, 'leads', next => { page = next; renderRows(); });
+  $('rows').innerHTML = list.length ? list.map(l => `
     <tr data-d="${esc(l.id)}" class="${current === l.id ? 'sel' : ''}">${cols.map(c => c.td(l)).join('')}</tr>`).join('')
     : `<tr><td colspan="${cols.length || 1}" class="empty">${emptyMessage()}</td></tr>`;
   if (!list.length) {
@@ -2973,6 +3032,7 @@ function activeFilters(f = currentFilters()) {
     s.leadIn || s.leadOut ? `Last from lead: ${listText(s.leadIn, s.leadOut, v => LEAD_MSG_NAMES[v] || v)}` : '',
     s.usIn || s.usOut ? `Last from us: ${listText(s.usIn, s.usOut, v => US_MSG_NAMES[v] || v)}` : '',
     s.status ? `Status: ${optionText('f-status', s.status)}` : '',
+    s.bain ? `People: ${optionText('f-bain', s.bain)}` : '',
     s.tagsIn || s.tagsOut ? `Tags: ${names(tags, 'tagsIn', 'tagsOut')}` : '',
     s.typeIn || s.typeOut ? `Next action type: ${names(ACTION_TYPE_FILTERS, 'typeIn', 'typeOut')}` : '',
     s.statusIn || s.statusOut ? `Next action status: ${names(ACTION_STATUS_FILTERS, 'statusIn', 'statusOut')}` : '',
@@ -2983,7 +3043,7 @@ function activeFilters(f = currentFilters()) {
 }
 function emptyMessage() {
   const on = activeFilters();
-  if (!on.length) return leads.length ? 'No leads match these filters.' : 'No people have a registered BAIN tag. Assign a BAIN tag to include a person in this CRM.';
+  if (!on.length) return 'The CRM has no people.';
   return `<b>Attention: no leads match these filters.</b> These filters are on: ${on.map(f => `<span class="tag mark">${esc(f)}</span>`).join(' ')}
     <div style="margin-top:12px"><button class="btn" id="clear-filters">Clear all filters</button></div>`;
 }
@@ -2992,9 +3052,10 @@ function render() { renderFunnel(); fillColFilters(); renderRows(); syncUrl(); }
 renderColumnPicker(); renderHead();
 $('q').addEventListener('input', () => {
   if (listScope === 'all') { contactPage = 0; queueContactSearch(250); }
-  else { page = 0; render(); }
+  else { page = 0; renderFunnel(); syncUrl(); renderRows(300); }
 });
 $('f-status').addEventListener('input', () => { page = 0; render(); });
+$('f-bain').addEventListener('input', () => { page = 0; render(); });
 
 /* ---------- Profile tab: all the data of the Kanbox member DTO, except the IDs and the sync fields ---------- */
 const ym = (y, m) => y ? (m ? `${y}-${String(m).padStart(2, '0')}` : String(y)) : '';
@@ -3173,9 +3234,7 @@ async function saveBainTag(card, form) {
   ]);
   if (version !== authVersion) return;
   if (row.status === 'fulfilled' && !row.value.error) {
-    const updated = toBainLead(row.value.data);
-    leads = [...leads.filter(lead => lead.id !== updated.id), updated].sort((a, b) => a.name.localeCompare(b.name));
-    if (listScope === 'bain') { renderCountryOptions(); render(); }
+    if (listScope === 'bain') { renderRows(); void refreshCounts(); }
   }
   if (activeCard === card) {
     const refreshFailed = row.status === 'rejected' || row.value.error || history.status === 'rejected';
@@ -3349,7 +3408,7 @@ function openLead(id, known) {
   document.querySelectorAll('.tabs [data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
   $('panel').classList.add('open');
   showTab(tab);
-  if (listScope === 'bain') renderRows();
+  if (listScope === 'bain') drawRows();
   loadCard(l).then(() => {
     if (activeCard !== card) return;
     const pane = k => document.querySelector(`.pane[data-pane="${k}"]`);
@@ -3375,7 +3434,7 @@ function openLead(id, known) {
 }
 function closePanel() {
   $('panel').classList.remove('open'); current = null; activeCard = null;
-  if (listScope === 'bain') renderRows();
+  if (listScope === 'bain') drawRows();
 }
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
