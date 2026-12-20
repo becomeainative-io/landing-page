@@ -2874,11 +2874,11 @@ function applyPreset(p) {
 function renderFunnel() {
   const now = filtersKey(currentFilters());
   $('funnel').innerHTML = presets.map((p, i) => {
-    const c = presetCounts.get(filtersKey(p.filters)), [n, us, lead] = c || ['…', '…', '…'];
+    const c = presetCounts.get(filtersKey(p.filters)), [n, fromLead, fromUs] = c || ['…', '…', '…'];
     return `<div class="stage${filtersKey(p.filters) === now ? ' on' : ''}" role="button" tabindex="0" data-i="${i}" title="${esc(activeFilters(p.filters).join(', ') || 'No filters')}">
       <button type="button" class="del" data-del="${i}" aria-label="Delete the preset ${esc(p.name)}">&#10005;</button>
       <div class="n">${n}</div><div class="l">${esc(p.name)}</div>
-      <div class="w"><span class="tag${c && us ? ' mark' : ''}">${us} waits for us</span> <span class="tag">${lead} waits for lead</span></div></div>`;
+      <div class="w"><span class="tag${c && fromLead ? ' mark' : ''}" title="The lead wrote the last message. Stop and pause tags are counted too.">${fromLead} last from lead</span> <span class="tag" title="We wrote the last message. Stop and pause tags are counted too.">${fromUs} last from us</span></div></div>`;
   }).join('') || '<div class="stage"><div class="l">No presets. Set the filters and click "Save as preset".</div></div>';
   $('funnel').querySelectorAll('.stage[data-i]').forEach(el => {
     const p = presets[+el.dataset.i];
@@ -2938,7 +2938,7 @@ function serverFilters(f = currentFilters()) {
   if (s.q) s.q = searchText(s.q);
   return s;
 }
-// The numbers of the presets: [people, waits for us, waits for the lead] by filtersKey.
+// The numbers of the presets: [people, last from lead, last from us] by filtersKey. No stop or pause check (20 Dec 2026).
 const presetCounts = new Map();
 let countsPending = false, countsRequest = 0;
 async function refreshCounts() {
