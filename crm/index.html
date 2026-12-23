@@ -1880,14 +1880,16 @@ function toLead(r) {
     picture: r.picture || '', plainId: r.linkedin_plain_id ?? '',
     linkedin: r.linkedin_public_id ? `https://www.linkedin.com/in/${r.linkedin_public_id}` : '', publicId: r.linkedin_public_id || '',
     label: r.labels || '', account: r.account || String(r.account_id), invitation: r.invitation_message || '',
+    // The connection request: true = the lead invited us, false = we invited the lead (crm-any-conversation.sql).
+    invitationAt: r.invitation_at || '', invitationFromLead: r.invitation_from_lead === true,
     connected: r.connected_at || '', messageCount: r.messages ?? null, replied: r.replied,
     last: r.last_at || '', leadLast: r.last_from_lead === true, usLast: r.last_from_lead === false,
-    leadMsg: r.lead_at ? {text: r.lead_text, at: r.lead_at} : null, leadAt: r.lead_at || '',
-    usMsg: r.us_at ? {text: r.us_text, at: r.us_at} : null, usAt: r.us_at || '',
+    leadMsg: r.lead_at ? {text: r.lead_text, at: r.lead_at} : null, leadAt: r.lead_at || (r.invitation_from_lead === true && r.invitation_at) || '',
+    usMsg: r.us_at ? {text: r.us_text, at: r.us_at} : null, usAt: r.us_at || (r.invitation_from_lead === false && r.invitation_at) || '',
     tags: r.tags || [], bainTags: r.bain_tags || [],
     stage: r.stage_tag || '', stageWeight: r.stage_weight ?? -1
   };
-  l.hay = [l.name, l.company, l.plainId, l.publicId, l.headline, l.job, l.location, l.city, ...l.tags, r.lead_text, r.us_text].join(' ').toLowerCase();
+  l.hay = [l.name, l.company, l.plainId, l.publicId, l.headline, l.job, l.location, l.city, ...l.tags, r.lead_text, r.us_text, r.invitation_message].join(' ').toLowerCase();
   return l;
 }
 // own: {notes, action, owner} of a row of crm.lead_list. Without it, the maps of the report leads give them.
@@ -2316,12 +2318,14 @@ function syncUrl() {
   const url = location.pathname + (qs ? `?${qs}` : '') + location.hash;
   if (url !== location.pathname + location.search + location.hash) history.replaceState(history.state, '', url);
 }
+// The text of the connection request, when there is no later message of the same author.
+const invitationCell = (l, at) => `${at ? `<span class="mono">${day(at)}</span> ` : ''}<span class="tag" title="The text of the LinkedIn connection request">connection request</span><div class="full">${esc(l.invitation)}</div>`;
 function leadCell(l) {
-  if (!l.leadMsg) return '<span class="dim">no reply</span>';
+  if (!l.leadMsg) return l.invitation && l.invitationFromLead ? invitationCell(l, l.leadAt) + stopBadge(l) : '<span class="dim">no reply</span>';
   return `<span class="mono">${day(l.leadAt)}</span>${l.leadLast ? ' <span class="tag mark">waits for us</span>' : ''}${stopBadge(l)}<div class="full">${esc(l.leadMsg.text)}</div>`;
 }
 function usCell(l) {
-  if (!l.usMsg) return l.invitation ? `<span class="dim">connection note only</span><div class="full dim">${esc(l.invitation)}</div>` : '<span class="dim">no message</span>';
+  if (!l.usMsg) return l.invitation && !l.invitationFromLead ? invitationCell(l, l.usAt) : '<span class="dim">no message</span>';
   return `<span class="mono">${day(l.usAt)}</span>${l.usLast ? ' <span class="tag mark" title="We wrote last. We wait for an answer from the lead.">waits for lead</span>' : ''}<div class="full">${esc(l.usMsg.text)}</div>`;
 }
 // All tags of the lead, one under the other. The tag with the highest weight is at the top.
@@ -3162,9 +3166,11 @@ function renderConv(l) {
 }
 function conversationSection(l) {
   const ms = l.conv;
-  if (!ms.length) return l.invitation ? `<div class="sec"><div class="h">CONVERSATION, 0 messages</div><div class="msg me"><div class="at">Connection request</div>${esc(l.invitation)}</div></div>` : '<div class="sec dim">No LinkedIn messages recorded for this account.</div>';
+  const requests = l.invitations || [];
+  if (!ms.length && !requests.length) return '<div class="sec dim">No LinkedIn messages recorded for this person.</div>';
   const first = esc(l.name.split(' ')[0]);
-  return `<div class="sec"><div class="h">CONVERSATION, ${ms.length} messages</div>${ms.map(m => `<div class="msg${m.from_lead ? '' : ' me'}">
+  return `<div class="sec"><div class="h">CONVERSATION, ${ms.length} messages</div>${requests.map(q => `<div class="msg${q.fromLead ? '' : ' me'}">
+    <div class="at">${q.fromLead ? first : 'We'}, connection request${q.at ? `, ${esc(time16(q.at))} UTC` : ''}</div>${esc(q.text)}</div>`).join('')}${ms.map(m => `<div class="msg${m.from_lead ? '' : ' me'}">
     <div class="at">${m.from_lead ? first : 'We'}, ${esc(time16(m.created_at))} UTC</div>${esc(m.text)}${m.attachment_url
       ? `<div>${link(m.attachment_url, m.attachment_name || 'Attachment')}</div>` : ''}</div>`).join('')}</div>`;
 }
@@ -3388,23 +3394,41 @@ async function loadCard(l) {
   if (l.card) return l.card;
   const version = authVersion;
   l.card = (async () => {
-    const [member, forms] = await Promise.all([
+    const [member, members, forms] = await Promise.all([
       l.accountId != null && l.memberId != null ? sb.from('kanbox_members_raw').select('payload').eq('account_id', l.accountId).eq('member_id', l.memberId).single() : Promise.resolve({data: {payload: {lead: {}}}, error: null}),
+      l.personId != null ? sb.from('kanbox_members_raw').select('account_id,linkedin_plain_id,conversations:payload->conversations_ids,invitation:payload->>invitation_message,invitation_type:payload->>invitation_type,invited_at:payload->>invited_at,connected_at:payload->>connected_at').eq('person_id', l.personId) : Promise.resolve({data: [], error: null}),
       l.personId != null || l.plainId !== '' ? sb.from('crm_form_submissions').select('form,submission_id,submitted_at,matched_by,payload')
         .eq(l.personId != null ? 'person_id' : 'linkedin_plain_id', l.personId ?? l.plainId).order('submitted_at') : Promise.resolve({data: [], error: null})
     ]);
-    for (const r of [member, forms]) if (r.error) throw dbError(r.error);
+    for (const r of [member, members, forms]) if (r.error) throw dbError(r.error);
     if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
     const payload = member.data.payload;
-    const conversationIds = Array.isArray(payload.conversations_ids) ? payload.conversations_ids.map(c => c.id).filter(Boolean) : [];
-    let conv = {data: [], error: null};
-    if (l.accountId != null && (l.plainId !== '' || conversationIds.length)) {
-      let q = sb.from('crm_messages').select('created_at,text,from_lead,attachment_name,attachment_url').eq('account_id', l.accountId);
-      q = conversationIds.length ? q.in('conversation_id', conversationIds) : q.eq('linkedin_plain_id', l.plainId);
-      conv = await q.order('created_at');
+    // The messages of all Kanbox accounts, with the same rule as crm.refresh_person_profile, so the card and the table agree.
+    const own = {account_id: l.accountId, linkedin_plain_id: l.plainId, conversations: payload.conversations_ids, invitation: payload.invitation_message,
+      invitation_type: payload.invitation_type, invited_at: payload.invited_at, connected_at: payload.connected_at};
+    const sources = [own, ...members.data];
+    const ids = new Map(), plainIds = new Set();
+    for (const s of sources) {
+      if (/^\d+$/.test(String(s.linkedin_plain_id ?? ''))) plainIds.add(String(s.linkedin_plain_id));
+      if (s.account_id == null || !Array.isArray(s.conversations)) continue;
+      for (const c of s.conversations) if (/^[\w-]+$/.test(String(c?.id ?? ''))) ids.set(s.account_id, (ids.get(s.account_id) || new Set()).add(String(c.id)));
     }
+    const either = [...ids].map(([account, set]) => `and(account_id.eq.${account},conversation_id.in.(${[...set].join(',')}))`);
+    if (plainIds.size) either.push(`linkedin_plain_id.in.(${[...plainIds].join(',')})`);
+    const conv = either.length
+      ? await sb.from('crm_messages').select('created_at,text,from_lead,attachment_name,attachment_url').or(either.join(',')).order('created_at')
+      : {data: [], error: null};
     if (conv.error) throw dbError(conv.error);
     if (!sessionUser || version !== authVersion) throw new Error('The session changed. Sign in again.');
+    // The connection requests with a text. LinkedIn can also give this text as a message: then show it one time.
+    const seen = new Set(conv.data.map(m => m.text.trim()));
+    l.invitations = [];
+    for (const s of sources) {
+      const text = (s.invitation || '').trim();
+      if (!text || seen.has(text)) continue;
+      seen.add(text);
+      l.invitations.push({text, at: s.invited_at || s.connected_at || '', fromLead: s.invitation_type === 'PENDING'});
+    }
     l.conv = conv.data; l.member = payload; l.forms = forms.data;
   })();
   try { await l.card; } catch (e) { l.card = null; throw e; }
