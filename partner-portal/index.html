@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Partner portal | Become AI Native</title>
+<meta name="robots" content="noindex, nofollow, noarchive">
+<link rel="icon" type="image/svg+xml" href="/shared/favicon.svg?v=2">
+<link rel="preload" href="/shared/fonts/schibsted-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/lib/marked.umd.js" integrity="sha384-fGlgqlm/GUgiVEyV6lvBJbxjprBPT1g0VoE9o/FjCWntEwOQYGqANQdFeFlqbObP" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js" integrity="sha384-JEyTNhjM6R1ElGoJns4U2Ln4ofPcqzSsynQkmEc/KGy6336qAZl70tDLufbkla+3" crossorigin="anonymous"></script>
+<style>
+/* Partner portal. Internal tool, the same as /crm/: no consent.js, no pid.js, no analytics.
+   publish.py of the internal repository writes manifest.json and the texts (*.md) of this folder.
+   Colors and fonts: DESIGN.md (paper, desk, ink, muted, rule, pen, marker). */
+@font-face { font-family: 'Schibsted Grotesk'; font-weight: 400 800; font-display: swap; src: url(/shared/fonts/schibsted-grotesk-latin.woff2) format('woff2'); }
+@font-face { font-family: 'Caveat'; font-weight: 500 700; font-display: swap; src: url(/shared/fonts/caveat-latin.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 400; font-display: swap; src: url(/shared/fonts/ibm-plex-mono-400-latin.woff2) format('woff2'); }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 500; font-display: swap; src: url(/shared/fonts/ibm-plex-mono-500-latin.woff2) format('woff2'); }
+:root {
+  --paper: #FFFFFF; --desk: #F4F5F7; --ink: #111111; --muted: #4A4E5A;
+  --rule: #DADDE3; --rule-strong: #B5B9C2; --pen: #1A4DFF; --marker: #F6E94A;
+  --font: 'Schibsted Grotesk', system-ui, sans-serif; --mono: 'IBM Plex Mono', ui-monospace, monospace; --hand: 'Caveat', cursive;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--paper); color: var(--ink); font: 400 18px/1.5 var(--font); }
+a { color: var(--pen); }
+:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 24px; border-bottom: 1px solid var(--rule); position: sticky; top: 0; background: var(--paper); z-index: 5; }
+.logo { display: flex; align-items: baseline; gap: 6px; text-decoration: none; color: var(--ink); }
+.logo__word { font-weight: 800; font-size: 24px; letter-spacing: -0.045em; }
+.logo__track { font-family: var(--hand); font-weight: 700; font-size: 24px; color: var(--pen); display: inline-block; transform: rotate(-6deg); }
+.tag { font: 400 13px/1.4 var(--mono); color: var(--muted); margin-left: 10px; }
+.act { display: flex; align-items: center; gap: 12px; font-size: 15px; color: var(--muted); }
+.btn { font: 700 15px/1 var(--font); padding: 11px 16px; border: 1px solid var(--rule-strong); background: var(--paper); color: var(--ink); cursor: pointer; border-radius: 0; }
+.btn:hover { border-color: var(--ink); }
+.btn.primary { background: var(--marker); border-color: var(--ink); }
+.btn:disabled { opacity: .5; cursor: default; }
+
+#auth { max-width: 420px; margin: 72px auto; padding: 0 24px; }
+#auth h1 { font-size: 34px; line-height: 1.05; letter-spacing: -0.04em; margin: 0 0 8px; }
+#auth .lead { color: var(--muted); margin: 0 0 24px; font-size: 16px; }
+#auth form { display: grid; gap: 14px; }
+#auth label { display: grid; gap: 6px; font-weight: 700; font-size: 15px; }
+#auth input { font: 400 17px var(--font); padding: 11px 12px; border: 1px solid var(--rule-strong); border-radius: 0; }
+#auth .row { display: flex; gap: 10px; flex-wrap: wrap; }
+#auth-message { min-height: 24px; font-size: 15px; color: var(--muted); }
+
+#portal { display: grid; grid-template-columns: 260px minmax(0, 1fr); max-width: 1180px; margin: 0 auto; }
+nav { border-right: 1px solid var(--rule); padding: 28px 20px; position: sticky; top: 61px; align-self: start; height: calc(100vh - 61px); overflow: auto; }
+nav ol { list-style: none; margin: 0 0 28px; padding: 0; display: grid; gap: 2px; }
+nav a { display: block; padding: 9px 10px; text-decoration: none; color: var(--ink); font-weight: 700; font-size: 16px; }
+nav a .id { display: block; font: 400 12px/1.3 var(--mono); color: var(--muted); }
+nav a:hover { background: var(--desk); }
+nav a[aria-current="location"] { background: var(--desk); box-shadow: inset 3px 0 0 var(--pen); }
+
+main { padding: 36px 48px 80px; min-width: 0; }
+.label { font: 400 14px/1.4 var(--mono); color: var(--muted); margin: 0 0 6px; }
+article { max-width: 760px; }
+article h1 { font-size: clamp(34px, 4.4vw, 52px); line-height: 1.02; letter-spacing: -0.04em; margin: 0 0 24px; }
+article h2 { font-size: 28px; line-height: 1.2; letter-spacing: -0.03em; margin: 44px 0 12px; padding-top: 18px; border-top: 1px solid var(--rule); }
+article h3 { font-size: 21px; line-height: 1.3; letter-spacing: -0.02em; margin: 28px 0 8px; }
+article p, article li { margin: 0 0 12px; }
+article ul, article ol { padding-left: 22px; margin: 0 0 16px; }
+article blockquote { margin: 16px 0; padding: 14px 18px; background: var(--desk); border-left: 3px solid var(--pen); }
+article blockquote p:last-child { margin: 0; }
+article mark { background: var(--marker); color: var(--ink); }
+article code { font: 400 15px var(--mono); background: var(--desk); padding: 1px 4px; }
+article pre { position: relative; background: var(--desk); border: 1px solid var(--rule); padding: 16px 18px; padding-right: 86px; white-space: pre-wrap; word-break: break-word; font: 400 15px/1.55 var(--mono); }
+article pre code { background: none; padding: 0; }
+article pre .copy { position: absolute; top: 10px; right: 10px; padding: 7px 10px; font-size: 13px; }
+.table { overflow-x: auto; margin: 0 0 18px; }
+article table { border-collapse: collapse; width: 100%; font-size: 16px; }
+article th, article td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--rule); }
+article th { font: 500 13px/1.4 var(--mono); color: var(--muted); text-transform: uppercase; border-bottom-color: var(--rule-strong); }
+article hr { border: 0; border-top: 1px solid var(--rule); margin: 32px 0; }
+.meta { font: 400 13px/1.4 var(--mono); color: var(--muted); margin-top: 28px; }
+.note { padding: 16px 18px; background: var(--desk); border: 1px solid var(--rule); max-width: 640px; }
+
+@media (max-width: 860px) {
+  header { padding: 12px 16px; }
+  .tag { display: none; }
+  #portal { display: block; }
+  nav { position: sticky; top: 57px; height: auto; border-right: 0; border-bottom: 1px solid var(--rule); padding: 8px 12px; background: var(--paper); z-index: 4; }
+  nav ol { display: flex; overflow-x: auto; gap: 4px; margin: 0; }
+  nav a { white-space: nowrap; font-size: 15px; padding: 8px 10px; }
+  nav a .id { display: none; }
+  nav a[aria-current="location"] { box-shadow: inset 0 -3px 0 var(--pen); }
+  main { padding: 24px 16px 64px; }
+}
+nav .group { font: 400 12px/1.3 var(--mono); color: var(--muted); padding: 16px 10px 4px; }
+nav a { font-weight: 400; font-size: 15px; line-height: 1.35; padding: 6px 10px; }
+article h1, article h2, article h3 { scroll-margin-top: 84px; }
+@media (max-width: 860px) {
+  nav .group { display: none; }
+  article h1, article h2, article h3 { scroll-margin-top: 124px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div style="display:flex;align-items:baseline">
+    <a href="#" class="logo" aria-label="Become AI Native partner portal"><span class="logo__word">become</span><span class="logo__track">ai native</span></a>
+    <span class="tag">PARTNER PORTAL</span>
+  </div>
+  <div class="act" id="act" hidden><button class="btn" id="sign-out">Sign out</button></div>
+</header>
+
+<section id="auth" hidden>
+  <p class="label">BAIN PARTNERS</p>
+  <h1>Partner portal</h1>
+  <p class="lead">Type the partner ID that we sent you.</p>
+  <form id="id-form">
+    <label>Partner ID<input id="partner-id" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+    <div class="row"><button class="btn primary" type="submit">Open the portal</button></div>
+  </form>
+  <p id="auth-message" role="status" aria-live="polite"></p>
+</section>
+
+<div id="portal" hidden>
+  <nav aria-label="Questions"><ol id="nav"></ol></nav>
+  <main><div id="content"></div></main>
+</div>
+
+<script>
+/* This is a simple door, not real security: the page compares the ID with the hashes in
+   manifest.json. The texts are public files. Never put secret data in this folder.
+   The page does not connect to a database (Vadym, 24 Dec 2026). */
+const KEY = 'bain-partner-id';
+const $ = id => document.getElementById(id);
+let manifest = null;
+
+const readFile = async name => {
+  const r = await fetch('/partner-portal/' + name, {cache: 'no-cache'});
+  if (!r.ok) throw new Error(name + ': ' + r.status);
+  return r.text();
+};
+const clean = id => String(id || '').trim().toLowerCase();
+async function isPartner(id) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id));
+  return manifest.ids.includes([...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join(''));
+}
+const store = {
+  get() { try { return localStorage.getItem(KEY); } catch (e) { return null; } },
+  set(id) { try { localStorage.setItem(KEY, id); } catch (e) { /* The browser does not keep the ID. */ } },
+  remove() { try { localStorage.removeItem(KEY); } catch (e) { /* Nothing to remove. */ } }
+};
+
+function showForm(message) {
+  $('auth').hidden = false; $('portal').hidden = true; $('act').hidden = true;
+  $('auth-message').textContent = message || '';
+}
+async function enter(id) {
+  id = clean(id);
+  try {
+    manifest ||= JSON.parse(await readFile('manifest.json'));
+    if (!id) return showForm();
+    if (!await isPartner(id)) return showForm('We do not know this ID. Look at the link that we sent you, or write to us.');
+    await render();
+    store.set(id);
+    $('auth').hidden = true; $('portal').hidden = false; $('act').hidden = false;
+    goToHash();
+  } catch (e) { showForm('The portal did not load. Try again.'); }
+}
+async function render() {
+  const texts = await Promise.all(manifest.sections.map(s => readFile(s.file)));
+  $('content').innerHTML = texts.map(t => '<article>' + DOMPurify.sanitize(marked.parse(t, {gfm: true})) + '</article>').join('')
+    + '<p class="meta"></p>';
+  $('content').querySelector('.meta').textContent = 'Updated ' + manifest.updated_at;
+  const nav = $('nav'); nav.innerHTML = '';
+  const used = new Set();
+  document.querySelectorAll('article h1, article h2, article h3').forEach(h => {
+    const base = h.textContent.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'part';
+    let slug = base, n = 2;
+    while (used.has(slug) || $(slug)) slug = base + '-' + n++;
+    used.add(slug); h.id = slug;
+    if (h.tagName === 'H1' && manifest.sections.length === 1) return;
+    const li = document.createElement('li');
+    if (h.tagName === 'H3') {
+      const a = document.createElement('a'); a.href = '#' + slug; a.textContent = h.textContent; li.append(a);
+    } else { li.className = 'group'; li.textContent = h.textContent; }
+    nav.append(li);
+  });
+  document.querySelectorAll('article a[href^="http"]').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
+  document.querySelectorAll('article table').forEach(t => { const w = document.createElement('div'); w.className = 'table'; t.before(w); w.append(t); });
+}
+function goToHash() {
+  const slug = decodeURIComponent(location.hash.slice(1));
+  document.querySelectorAll('#nav a').forEach(a => {
+    if (slug && a.hash === '#' + slug) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current');
+  });
+  if (slug) $(slug)?.scrollIntoView(); else window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', () => { if (!$('portal').hidden) goToHash(); });
+$('id-form').onsubmit = e => { e.preventDefault(); void enter($('partner-id').value); };
+$('sign-out').onclick = () => {
+  store.remove(); $('partner-id').value = '';
+  history.replaceState(null, '', location.pathname);
+  $('content').innerHTML = ''; showForm();
+};
+void enter(new URLSearchParams(location.search).get('id') || store.get());
+</script>
+</body>
+</html>
