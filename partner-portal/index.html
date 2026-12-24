@@ -11,7 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js" integrity="sha384-JEyTNhjM6R1ElGoJns4U2Ln4ofPcqzSsynQkmEc/KGy6336qAZl70tDLufbkla+3" crossorigin="anonymous"></script>
 <style>
 /* Partner portal. Internal tool, the same as /crm/: no consent.js, no pid.js, no analytics.
-   publish.py of the internal repository writes manifest.json and the texts (*.md) of this folder.
+   publish.py of the internal repository writes the encrypted texts to portal.json.
    Colors and fonts: DESIGN.md (paper, desk, ink, muted, rule, pen, marker). */
 @font-face { font-family: 'Schibsted Grotesk'; font-weight: 400 800; font-display: swap; src: url(/shared/fonts/schibsted-grotesk-latin.woff2) format('woff2'); }
 @font-face { font-family: 'Caveat'; font-weight: 500 700; font-display: swap; src: url(/shared/fonts/caveat-latin.woff2) format('woff2'); }
@@ -125,22 +125,29 @@ article h1, article h2, article h3 { scroll-margin-top: 84px; }
 </div>
 
 <script>
-/* This is a simple door, not real security: the page compares the ID with the hashes in
-   manifest.json. The texts are public files. Never put secret data in this folder.
+/* portal.json is encrypted (AES-256-GCM). The ID of the partner opens the content key, and the
+   content key opens the texts. Without an ID, nobody can read the texts.
    The page does not connect to a database (Vadym, 24 Dec 2026). */
 const KEY = 'bain-partner-id';
 const $ = id => document.getElementById(id);
-let manifest = null;
+let portal = null;
 
-const readFile = async name => {
-  const r = await fetch('/partner-portal/' + name, {cache: 'no-cache'});
-  if (!r.ok) throw new Error(name + ': ' + r.status);
-  return r.text();
-};
 const clean = id => String(id || '').trim().toLowerCase();
-async function isPartner(id) {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id));
-  return manifest.ids.includes([...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join(''));
+const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function decrypt(key, text) {
+  const b = bytes(text);
+  const k = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['decrypt']);
+  return crypto.subtle.decrypt({name: 'AES-GCM', iv: b.slice(0, 12)}, k, b.slice(12));
+}
+// Returns the texts, or null if the ID is not correct.
+async function open(id) {
+  const idKey = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id));
+  for (const k of portal.keys) {
+    let key;
+    try { key = await decrypt(idKey, k); } catch (e) { continue; }
+    return JSON.parse(new TextDecoder().decode(await decrypt(key, portal.data)));
+  }
+  return null;
 }
 const store = {
   get() { try { return localStorage.getItem(KEY); } catch (e) { return null; } },
@@ -155,20 +162,24 @@ function showForm(message) {
 async function enter(id) {
   id = clean(id);
   try {
-    manifest ||= JSON.parse(await readFile('manifest.json'));
     if (!id) return showForm();
-    if (!await isPartner(id)) return showForm('We do not know this ID. Look at the link that we sent you, or write to us.');
-    await render();
+    if (!portal) {
+      const r = await fetch('/partner-portal/portal.json', {cache: 'no-cache'});
+      if (!r.ok) throw new Error('portal.json: ' + r.status);
+      portal = await r.json();
+    }
+    const content = await open(id);
+    if (!content) return showForm('We do not know this ID. Look at the link that we sent you, or write to us.');
+    render(content);
     store.set(id);
     $('auth').hidden = true; $('portal').hidden = false; $('act').hidden = false;
     goToHash();
   } catch (e) { showForm('The portal did not load. Try again.'); }
 }
-async function render() {
-  const texts = await Promise.all(manifest.sections.map(s => readFile(s.file)));
-  $('content').innerHTML = texts.map(t => '<article>' + DOMPurify.sanitize(marked.parse(t, {gfm: true})) + '</article>').join('')
+function render(content) {
+  $('content').innerHTML = content.sections.map(s => '<article>' + DOMPurify.sanitize(marked.parse(s.text, {gfm: true})) + '</article>').join('')
     + '<p class="meta"></p>';
-  $('content').querySelector('.meta').textContent = 'Updated ' + manifest.updated_at;
+  $('content').querySelector('.meta').textContent = 'Updated ' + content.updated_at;
   const nav = $('nav'); nav.innerHTML = '';
   const used = new Set();
   document.querySelectorAll('article h1, article h2, article h3').forEach(h => {
@@ -176,7 +187,7 @@ async function render() {
     let slug = base, n = 2;
     while (used.has(slug) || $(slug)) slug = base + '-' + n++;
     used.add(slug); h.id = slug;
-    if (h.tagName === 'H1' && manifest.sections.length === 1) return;
+    if (h.tagName === 'H1' && content.sections.length === 1) return;
     const li = document.createElement('li');
     if (h.tagName === 'H3') {
       const a = document.createElement('a'); a.href = '#' + slug; a.textContent = h.textContent; li.append(a);
@@ -193,14 +204,23 @@ function goToHash() {
   });
   if (slug) $(slug)?.scrollIntoView(); else window.scrollTo(0, 0);
 }
-window.addEventListener('hashchange', () => { if (!$('portal').hidden) goToHash(); });
+// The ID is after # in the link, so the browser does not send it to a server. We remove it from the address.
+function takeId() {
+  const id = location.hash.startsWith('#id=') ? location.hash.slice(4) : '';
+  if (id) history.replaceState(null, '', location.pathname);
+  return id;
+}
+window.addEventListener('hashchange', () => {
+  const id = takeId();
+  if (id) void enter(id); else if (!$('portal').hidden) goToHash();
+});
 $('id-form').onsubmit = e => { e.preventDefault(); void enter($('partner-id').value); };
 $('sign-out').onclick = () => {
   store.remove(); $('partner-id').value = '';
   history.replaceState(null, '', location.pathname);
   $('content').innerHTML = ''; showForm();
 };
-void enter(new URLSearchParams(location.search).get('id') || store.get());
+void enter(takeId() || store.get());
 </script>
 </body>
 </html>
