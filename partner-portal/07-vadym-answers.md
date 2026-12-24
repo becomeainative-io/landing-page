@@ -102,7 +102,7 @@ You need at least 18 months in a management role, and you must be able to use a 
 
 ### How does the intensive work? How do participants learn?
 
-The intensive is a 30-day program with 14 lessons. In total, it is approximately 45 hours.
+The intensive is a 30-day program with 14 lessons. On average, it takes about 40 hours. It can take from 30 to 50 hours, because participants have different experience.
 
 The lessons are very practical. After each lesson, you do a practical task. You try the tool and the methodology, and you experience how it is to be AI-native.
 
@@ -118,7 +118,7 @@ For companies, we also have custom products. We teach in the office of the compa
 
 ### Which first practical steps do you recommend to become AI-native?
 
-First, find out how AI-native you are now. We built a test for this. It is very easy and takes only 15 minutes. It shows if you are AI-native or not. The test is free, and it is on our website.
+First, find out how AI-native you are now. We built a test for this. It is very easy and takes only 3 minutes. It shows if you are AI-native or not. The test is free, and it is on our website.
 
 Second, we have education materials on our platform and online. Use them.
 
@@ -223,7 +223,7 @@ The intensive is not interesting for technical professionals: developers, engine
 
 On our platform, there is a test. We recommend it to everyone who thinks about the intensive. The test shows well how AI-native you are. So before you decide if the intensive is for you, do the test.
 
-After the test, you can book a free 15-minute call with me about your results. I am always available. Together, we will think about what applies to you and what does not.
+If you have questions after the test, talk to the person who told you about the intensive. Together, think about what applies to you and what does not.
 
 ## Doubts and objections
 
