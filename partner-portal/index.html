@@ -132,7 +132,13 @@ const KEY = 'bain-partner-id';
 const $ = id => document.getElementById(id);
 let portal = null;
 
-const clean = id => String(id || '').trim().toLowerCase();
+// Finds the ID (64 characters) in a typed ID, in a full link, or in a link that an app changed (for example %3D for =).
+function clean(text) {
+  text = String(text || '').trim().toLowerCase();
+  try { text = decodeURIComponent(text); } catch (e) { /* Not an encoded text. */ }
+  const m = text.match(/(?:^|[^a-z0-9])([a-z0-9]{64})(?![a-z0-9])/);
+  return m ? m[1] : text;
+}
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 async function decrypt(key, text) {
   const b = bytes(text);
@@ -206,7 +212,7 @@ function goToHash() {
 }
 // The ID is after # in the link, so the browser does not send it to a server. We remove it from the address.
 function takeId() {
-  const id = location.hash.startsWith('#id=') ? location.hash.slice(4) : '';
+  const id = [location.hash, location.search].map(clean).find(s => /^[a-z0-9]{64}$/.test(s)) || '';
   if (id) history.replaceState(null, '', location.pathname);
   return id;
 }
@@ -220,7 +226,9 @@ $('sign-out').onclick = () => {
   history.replaceState(null, '', location.pathname);
   $('content').innerHTML = ''; showForm();
 };
-void enter(takeId() || store.get());
+// The browser decrypts only on https.
+if (window.isSecureContext) void enter(takeId() || store.get());
+else location.replace(location.href.replace(/^http:/, 'https:'));
 </script>
 </body>
 </html>
