@@ -476,7 +476,7 @@ const MEETING = 'bain:personal_meeting';
 // bain:interview_proposed and bain:interview_done: an interview. The workflows treat them as bain:pause (bain-interview.sql, 15 Dec 2026).
 // HOLD_TAGS: the tags that stop the workflows for a time. The person is paused, not stopped.
 // The catalog gives them: each tag with blocks_next_action, except the stop tags. bain:partner is one of them (bain-partner.sql, 18 Dec 2026).
-let HOLD_TAGS = [PAUSE, MEETING, 'bain:interview_proposed', 'bain:interview_done', 'bain:partner', 'gen:user_blocked'];
+let HOLD_TAGS = [PAUSE, MEETING, 'bain:interview_proposed', 'bain:interview_done', 'bain:partner', 'gen:owner_blocked'];
 let FUNNEL = [], STAGE_NAMES = {}, TAG_WEIGHT = new Map(), TAG_DESC = new Map(), TAG_DEFS = new Map();
 function setBainStages(definitions) {
   FUNNEL = definitions.filter(t => t.scope === 'bain' && t.weight != null)
@@ -2937,8 +2937,8 @@ document.addEventListener('click', e => {
 const PRESETS_KEY = 'bain-crm2-presets';
 // bain:partner: a career consultant, not a client (bain-partner.sql, 18 Dec 2026).
 const PARTNER = 'bain:partner';
-// gen:user_blocked: the person removed or blocked us in LinkedIn, Kanbox answered 422 (gen-user-blocked.sql, 26 Dec 2026).
-const BLOCKED = 'gen:user_blocked';
+// gen:owner_blocked: the person removed or blocked the owner in LinkedIn, Kanbox answered 422 (gen-owner-blocked.sql, 26 Dec 2026).
+const BLOCKED = 'gen:owner_blocked';
 const CLOSED_TAGS = ['bain:paid', PAUSE, PARTNER, BLOCKED, ...STOP_TAGS];
 // The LinkedIn locations of Dubai (Vadym, 12 Dec 2026).
 const DUBAI_LOCATIONS = ['Dubai, Dubai, United Arab Emirates', 'Dubai, United Arab Emirates'];
@@ -2964,13 +2964,13 @@ const DEFAULT_PRESETS = [...withBain([
   {name: 'Send message, approved', filters: {typeIn: ['send_message'], statusIn: SEND_ACTION}}
 ]),
   // All people that blocked us, also people without a BAIN tag (Vadym, 26 Dec 2026).
-  {name: 'User blocked', filters: {tagsIn: [BLOCKED]}}
+  {name: 'Owner blocked', filters: {tagsIn: [BLOCKED]}}
 ];
 // Default presets that came after the first version. A browser with saved presets gets each of them one time.
 // If you delete such a preset, it does not come back.
 const PRESETS_ADDED_KEY = 'bain-crm2-presets-added';
 const PRESETS_BAIN_KEY = 'bain-crm2-presets-bain';
-const ADDED_PRESETS = ['Human review', 'Send message, proposed', 'Send message, approved', 'Partners', 'User blocked'];
+const ADDED_PRESETS = ['Human review', 'Send message, proposed', 'Send message, approved', 'Partners', 'Owner blocked'];
 let presets = DEFAULT_PRESETS;
 try {
   const saved = JSON.parse(localStorage.getItem(PRESETS_KEY));
@@ -2989,6 +2989,8 @@ try {
   if (!presets.some(p => p.name === replaced.name)) {
     presets = presets.map(p => p.name === 'Proposed' && (JSON.stringify(p.filters) === '{"statusIn":["proposed"]}' || JSON.stringify(p.filters) === '{"bain":"yes","statusIn":["proposed"]}') ? replaced : p);
   }
+  // The preset "User blocked" had the old tag name for some minutes on 26 Dec 2026. "Owner blocked" replaces it.
+  presets = presets.filter(p => !(p.name === 'User blocked' && p.filters.tagsIn?.includes('gen:user_blocked')));
   const added = new Set(JSON.parse(localStorage.getItem(PRESETS_ADDED_KEY)) || []);
   const missing = ADDED_PRESETS.filter(name => !added.has(name));
   if (Array.isArray(saved) && missing.length) {
