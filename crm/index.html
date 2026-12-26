@@ -476,7 +476,7 @@ const MEETING = 'bain:personal_meeting';
 // bain:interview_proposed and bain:interview_done: an interview. The workflows treat them as bain:pause (bain-interview.sql, 15 Dec 2026).
 // HOLD_TAGS: the tags that stop the workflows for a time. The person is paused, not stopped.
 // The catalog gives them: each tag with blocks_next_action, except the stop tags. bain:partner is one of them (bain-partner.sql, 18 Dec 2026).
-let HOLD_TAGS = [PAUSE, MEETING, 'bain:interview_proposed', 'bain:interview_done', 'bain:partner'];
+let HOLD_TAGS = [PAUSE, MEETING, 'bain:interview_proposed', 'bain:interview_done', 'bain:partner', 'gen:user_blocked'];
 let FUNNEL = [], STAGE_NAMES = {}, TAG_WEIGHT = new Map(), TAG_DESC = new Map(), TAG_DEFS = new Map();
 function setBainStages(definitions) {
   FUNNEL = definitions.filter(t => t.scope === 'bain' && t.weight != null)
@@ -2937,12 +2937,14 @@ document.addEventListener('click', e => {
 const PRESETS_KEY = 'bain-crm2-presets';
 // bain:partner: a career consultant, not a client (bain-partner.sql, 18 Dec 2026).
 const PARTNER = 'bain:partner';
-const CLOSED_TAGS = ['bain:paid', PAUSE, PARTNER, ...STOP_TAGS];
+// gen:user_blocked: the person removed or blocked us in LinkedIn, Kanbox answered 422 (gen-user-blocked.sql, 26 Dec 2026).
+const BLOCKED = 'gen:user_blocked';
+const CLOSED_TAGS = ['bain:paid', PAUSE, PARTNER, BLOCKED, ...STOP_TAGS];
 // The LinkedIn locations of Dubai (Vadym, 12 Dec 2026).
 const DUBAI_LOCATIONS = ['Dubai, Dubai, United Arab Emirates', 'Dubai, United Arab Emirates'];
 // Each default preset shows only the BAIN leads (bain: yes), as before 19 Dec 2026, when the table had only the BAIN leads.
 const withBain = list => list.map(p => ({...p, filters: {bain: 'yes', ...p.filters}}));
-const DEFAULT_PRESETS = withBain([
+const DEFAULT_PRESETS = [...withBain([
   {name: 'Pre-interest', filters: {leadIn: ['never'], tagsOut: ['bain:research', 'bain:quiz', 'bain:applied', ...CLOSED_TAGS]}},
   {name: 'Interested', filters: {leadIn: ['replied'], tagsOut: ['bain:research', 'bain:quiz', 'bain:applied', ...CLOSED_TAGS]}},
   {name: 'Research filled', filters: {tagsIn: ['bain:research'], tagsOut: ['bain:quiz', 'bain:applied', ...CLOSED_TAGS]}},
@@ -2953,19 +2955,22 @@ const DEFAULT_PRESETS = withBain([
   {name: 'Partners', filters: {tagsIn: [PARTNER], tagsOut: STOP_TAGS}},
   {name: 'Send message, proposed, Avg 80+', filters: {typeIn: ['send_message'], statusIn: ['proposed'], score: {avg_min: '80'}}},
   {name: 'Dubai', filters: {locationsIn: DUBAI_LOCATIONS}},
-  {name: 'Dubai, active', filters: {locationsIn: DUBAI_LOCATIONS, tagsOut: [PAUSE, ...STOP_TAGS]}},
+  {name: 'Dubai, active', filters: {locationsIn: DUBAI_LOCATIONS, tagsOut: [PAUSE, BLOCKED, ...STOP_TAGS]}},
   // All leads with a human review as the next action, and all proposed messages (Vadym, 12 Dec 2026).
   // "Send message, proposed" replaces the preset "Proposed" (all proposed actions of all types).
   {name: 'Human review', filters: {typeIn: ['human_review']}},
   {name: 'Send message, proposed', filters: {typeIn: ['send_message'], statusIn: ['proposed']}},
   // All approved messages that wait for bain send approved messages, also the automatic retries (Vadym, 15 Dec 2026).
   {name: 'Send message, approved', filters: {typeIn: ['send_message'], statusIn: SEND_ACTION}}
-]);
+]),
+  // All people that blocked us, also people without a BAIN tag (Vadym, 26 Dec 2026).
+  {name: 'User blocked', filters: {tagsIn: [BLOCKED]}}
+];
 // Default presets that came after the first version. A browser with saved presets gets each of them one time.
 // If you delete such a preset, it does not come back.
 const PRESETS_ADDED_KEY = 'bain-crm2-presets-added';
 const PRESETS_BAIN_KEY = 'bain-crm2-presets-bain';
-const ADDED_PRESETS = ['Human review', 'Send message, proposed', 'Send message, approved', 'Partners'];
+const ADDED_PRESETS = ['Human review', 'Send message, proposed', 'Send message, approved', 'Partners', 'User blocked'];
 let presets = DEFAULT_PRESETS;
 try {
   const saved = JSON.parse(localStorage.getItem(PRESETS_KEY));
