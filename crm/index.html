@@ -2939,6 +2939,8 @@ const PRESETS_KEY = 'bain-crm2-presets';
 const PARTNER = 'bain:partner';
 // gen:owner_blocked: the person removed or blocked the owner in LinkedIn, Kanbox answered 422 (gen-owner-blocked.sql, 26 Dec 2026).
 const BLOCKED = 'gen:owner_blocked';
+// gen:linkedin_ui_only: a conversation with a person who is not a connection. Kanbox cannot send, so we answer by hand in LinkedIn (gen-linkedin-ui-only.sql, 26 Dec 2026).
+const UI_ONLY = 'gen:linkedin_ui_only';
 const CLOSED_TAGS = ['bain:paid', PAUSE, PARTNER, BLOCKED, ...STOP_TAGS];
 // The LinkedIn locations of Dubai (Vadym, 12 Dec 2026).
 const DUBAI_LOCATIONS = ['Dubai, Dubai, United Arab Emirates', 'Dubai, United Arab Emirates'];
@@ -2964,13 +2966,15 @@ const DEFAULT_PRESETS = [...withBain([
   {name: 'Send message, approved', filters: {typeIn: ['send_message'], statusIn: SEND_ACTION}}
 ]),
   // All people that blocked us, also people without a BAIN tag (Vadym, 26 Dec 2026).
-  {name: 'Owner blocked', filters: {tagsIn: [BLOCKED]}}
+  {name: 'Owner blocked', filters: {tagsIn: [BLOCKED]}},
+  // All people that we can answer only in LinkedIn, also people without a BAIN tag (Vadym, 26 Dec 2026).
+  {name: 'LinkedIn UI only', filters: {tagsIn: [UI_ONLY]}}
 ];
 // Default presets that came after the first version. A browser with saved presets gets each of them one time.
 // If you delete such a preset, it does not come back.
 const PRESETS_ADDED_KEY = 'bain-crm2-presets-added';
 const PRESETS_BAIN_KEY = 'bain-crm2-presets-bain';
-const ADDED_PRESETS = ['Human review', 'Send message, proposed', 'Send message, approved', 'Partners', 'Owner blocked'];
+const ADDED_PRESETS = ['Human review', 'Send message, proposed', 'Send message, approved', 'Partners', 'Owner blocked', 'LinkedIn UI only'];
 let presets = DEFAULT_PRESETS;
 try {
   const saved = JSON.parse(localStorage.getItem(PRESETS_KEY));
