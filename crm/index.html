@@ -87,6 +87,20 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--pen);outline-off
 .source-nav [aria-pressed=true]{border-bottom-color:var(--pen);color:var(--ink);font-weight:700}
 #source-report,#activity{padding:28px 0 24px}
 #activity .report-head{margin-bottom:16px}
+#action-chart{border:1px solid var(--rule);padding:16px;margin-bottom:20px}
+#action-chart h3{margin:0;font-size:17px}
+.chart-periods{display:flex;flex-wrap:wrap}
+.chart-periods button{min-height:44px;margin-left:-1px}
+.chart-periods [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.chart-legend{display:flex;flex-wrap:wrap;gap:4px 24px;margin:12px 0 4px;padding:0;list-style:none}
+.chart-legend li{display:flex;align-items:center;gap:8px}
+.chart-legend svg{width:32px;height:12px}
+.chart-scroll{overflow-x:auto}
+.chart-scroll svg{display:block;width:100%;min-width:680px;height:auto}
+.chart-scroll text{font:12px "IBM Plex Mono",monospace;fill:var(--muted)}
+.chart-scroll .end{fill:var(--ink);font-size:13px}
+.chart-scroll .hit{fill:transparent}
+#chart-tip{position:fixed;z-index:30;pointer-events:none;background:var(--ink);color:var(--paper);font-size:13px;padding:6px 10px;white-space:pre}
 .activity-search{flex-wrap:wrap;display:flex;align-items:center;gap:8px;flex:0 1 540px}
 .activity-search input{flex:1 1 210px;min-width:0}
 .activity-search :is(input,select){min-height:44px}
@@ -355,6 +369,14 @@ dl.qa dd{margin-top:2px;white-space:pre-wrap}
           </select>
         </form>
       </div>
+      <section id="action-chart" aria-labelledby="action-chart-title" hidden>
+        <div class="report-heading" style="padding-top:0">
+          <h3 id="action-chart-title">Next actions of the team, cumulative</h3>
+          <div class="chart-periods" id="chart-periods" role="group" aria-label="Period of the chart"></div>
+        </div>
+        <div id="chart-body"></div>
+      </section>
+      <div id="chart-tip" hidden></div>
       <div class="cols" id="activity-cols"></div>
       <button class="btn" type="button" id="activity-clear" hidden>Clear column filters</button>
       <p class="report-note" id="activity-status" role="status"></p>
@@ -1763,6 +1785,111 @@ $('activity-pager').onclick = e => {
   void loadActivity(step);
 };
 
+/* The chart of the Actions tab: the cumulative number of next actions that each team member made in the CRM
+   or with Claude, for a period (Vadym, 26 Dec 2026). The actions of the n8n and system automations are not in it.
+   The filters of the table do not change the chart. */
+const CHART_TEAM = [
+  {name: 'Vadym', match: /vadym/i, color: 'var(--pen)', dash: ''},
+  {name: 'Lana', match: /lana/i, color: 'var(--ink)', dash: ''},
+  {name: 'Bessie', match: /bessie/i, color: 'var(--muted)', dash: '5 4'}
+];
+const CHART_PERIODS = [['all', 'All time'], ['365', '365 days'], ['90', '90 days'], ['30', '30 days'], ['7', '7 days']];
+const chartDay = new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'});
+let chartPeriod = 'all', chartActions = null, chartRequest = 0, chartView = null;
+
+async function loadActionChart() {
+  const version = authVersion, request = ++chartRequest;
+  const stale = () => version !== authVersion || request !== chartRequest;
+  if (!chartActions) $('chart-body').innerHTML = reportNote('Reading the actions…');
+  try {
+    const rows = await readAll('next_actions', 'id,created_at,created_by', ['id'],
+      q => q.or('created_by.like."crm:*",created_by.like."claude:*"'));
+    if (stale()) return;
+    chartActions = rows.map(r => ({at: Date.parse(r.created_at), who: CHART_TEAM.findIndex(m => m.match.test(r.created_by))})).filter(r => r.who >= 0);
+    renderActionChart();
+  } catch (error) {
+    if (stale()) return;
+    chartActions = chartView = null;
+    $('chart-body').innerHTML = `${reportNote(`The CRM cannot read the actions of the chart. ${error.message}`)}<button class="btn" type="button" id="chart-retry">Try again</button>`;
+    $('chart-retry').onclick = () => void loadActionChart();
+  }
+}
+// The days of a period and, for each team member, the actions of each day and their running total.
+// A period does not start before the first action.
+function actionChartData(actions, period, now = Date.now()) {
+  if (!actions.length) return null;
+  const today = utcDay(now), first = utcDay(actions.reduce((min, a) => Math.min(min, a.at), Infinity));
+  const start = period === 'all' ? first : Math.max(first, today - (Number(period) - 1) * REPORT_DAY);
+  const days = Array.from({length: Math.round((today - start) / REPORT_DAY) + 1}, (_, i) => start + i * REPORT_DAY);
+  const daily = CHART_TEAM.map(() => days.map(() => 0));
+  for (const a of actions) {
+    const i = Math.round((utcDay(a.at) - start) / REPORT_DAY);
+    if (i >= 0 && i < days.length) daily[a.who][i]++;
+  }
+  return {days, daily, total: daily.map(values => { let sum = 0; return values.map(v => sum += v); })};
+}
+function chartMax(top) {
+  const power = 10 ** Math.floor(Math.log10(Math.max(4, top) / 4));
+  return 4 * power * [1, 2, 2.5, 5, 10].find(m => 4 * power * m >= top && Number.isInteger(power * m));
+}
+function renderActionChart() {
+  $('chart-periods').innerHTML = CHART_PERIODS.map(([value, label]) =>
+    `<button class="btn" type="button" data-chart-period="${value}" aria-pressed="${value === chartPeriod}">${label}</button>`).join('');
+  $('chart-tip').hidden = true;
+  chartView = null;
+  if (!chartActions) return;
+  const data = actionChartData(chartActions, chartPeriod);
+  if (!data) { $('chart-body').innerHTML = reportNote('The team made no actions.'); return; }
+  const {days, daily, total} = data, last = days.length - 1, sums = total.map(t => t[last]);
+  const W = 1100, H = 300, L = 48, R = 112, T = 12, B = 28, ph = H - T - B, step = (W - L - R) / days.length;
+  const max = chartMax(Math.max(...sums)), x = i => L + step * (i + .5), y = v => T + ph * (1 - v / max);
+  const stroke = m => `stroke="${m.color}" stroke-width="2" stroke-dasharray="${m.dash}"`;
+  let grid = '', lines = '', dots = '', hits = '';
+  for (let k = 0; k <= 4; k++) grid += `<line x1="${L}" x2="${W - R}" y1="${y(max * k / 4)}" y2="${y(max * k / 4)}" stroke="var(--rule)"/>
+    <text x="${L - 8}" y="${y(max * k / 4) + 4}" text-anchor="end">${number(max * k / 4)}</text>`;
+  const every = Math.ceil(days.length / 14);
+  days.forEach((d, i) => {
+    if ((last - i) % every === 0) grid += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${chartDay.format(d)}</text>`;
+    hits += `<rect class="hit" data-chart-day="${i}" x="${x(i) - step / 2}" y="${T}" width="${step}" height="${ph}"/>`;
+  });
+  CHART_TEAM.forEach((m, j) => {
+    lines += `<polyline points="${total[j].map((v, i) => `${x(i)},${y(v)}`).join(' ')}" fill="none" stroke-linejoin="round" ${stroke(m)}/>`;
+    if (days.length <= 90) daily[j].forEach((v, i) => { if (v) dots += `<circle cx="${x(i)}" cy="${y(total[j][i])}" r="4" fill="${m.color}" stroke="var(--paper)" stroke-width="2"/>`; });
+  });
+  // The names at the line ends keep a distance of 16, also when the totals are almost the same.
+  const ends = CHART_TEAM.map((m, j) => ({text: `${m.name} ${number(sums[j])}`, y: y(sums[j]) + 4})).sort((a, b) => b.y - a.y);
+  ends.forEach((e, k) => { if (k) e.y = Math.min(e.y, ends[k - 1].y - 16); });
+  const labels = ends.map(e => `<text class="end" x="${x(last) + 10}" y="${e.y}">${esc(e.text)}</text>`).join('');
+  const active = days.map((d, i) => i).filter(i => daily.some(values => values[i])).reverse();
+  $('chart-body').innerHTML = `<ul class="chart-legend">${CHART_TEAM.map((m, j) =>
+    `<li><svg viewBox="0 0 32 12" aria-hidden="true"><line x2="32" y1="6" y2="6" ${stroke(m)}/></svg>${m.name} <strong>${number(sums[j])}</strong></li>`).join('')}</ul>
+    <div class="chart-scroll"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cumulative number of next actions: ${CHART_TEAM.map((m, j) => `${m.name} ${sums[j]}`).join(', ')}">
+      ${grid}<line id="chart-cross" y1="${T}" y2="${T + ph}" stroke="var(--rule-strong)" visibility="hidden"/>${lines}${dots}${labels}${hits}</svg></div>
+    ${reportNote(`${reportDate.format(days[0])} to ${reportDate.format(days[last])}, days in UTC. Actions that the team made in the CRM or with Claude, without the automations. A changed text makes a new action. The table filters do not change this chart.`)}
+    <details class="report-note"><summary>Show chart values</summary>${active.length ? reportTable(['Day (UTC)', ...CHART_TEAM.map(m => `${m.name}: day (total)`)],
+      active.map(i => [reportDate.format(days[i]), ...CHART_TEAM.map((m, j) => `${number(daily[j][i])} (${number(total[j][i])})`)])) : reportNote('No actions in this period.')}</details>`;
+  chartView = {...data, x};
+}
+$('chart-periods').onclick = e => {
+  const period = e.target.closest('button')?.dataset.chartPeriod;
+  if (!period) return;
+  chartPeriod = period;
+  renderActionChart();
+  $('chart-periods').querySelector(`[data-chart-period="${period}"]`).focus();
+};
+$('chart-body').onpointermove = $('chart-body').onpointerdown = e => {
+  const i = Number(e.target.dataset?.chartDay ?? NaN), show = !!chartView && Number.isInteger(i), cross = $('chart-cross'), tip = $('chart-tip');
+  tip.hidden = !show;
+  cross?.setAttribute('visibility', show ? 'visible' : 'hidden');
+  if (!show) return;
+  cross.setAttribute('x1', chartView.x(i)); cross.setAttribute('x2', chartView.x(i));
+  tip.textContent = [reportDate.format(chartView.days[i]), ...CHART_TEAM.map((m, j) =>
+    `${m.name}: ${number(chartView.total[j][i])} (+${number(chartView.daily[j][i])} on this day)`)].join('\n');
+  tip.style.left = `${Math.max(8, Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8))}px`;
+  tip.style.top = `${Math.max(8, e.clientY - tip.offsetHeight - 8)}px`;
+};
+$('chart-body').onpointerleave = () => { $('chart-tip').hidden = true; $('chart-cross')?.setAttribute('visibility', 'hidden'); };
+
 function selectView(source) {
   reportSource = source;
   reportRequest++;
@@ -1771,6 +1898,9 @@ function selectView(source) {
   $('contacts').hidden = source !== 'crm';
   $('activity').hidden = !Object.hasOwn(ACTIVITY, source);
   $('source-report').hidden = !Object.hasOwn(REPORTS, source);
+  $('action-chart').hidden = source !== 'actions';
+  $('chart-tip').hidden = true;
+  if (source === 'actions') { renderActionChart(); void loadActionChart(); }
   for (const button of $('source-nav').querySelectorAll('[data-source]')) button.setAttribute('aria-pressed', String(button.dataset.source === source));
   if (source === 'crm') return;
   if (Object.hasOwn(ACTIVITY, source)) {
@@ -1956,7 +2086,7 @@ async function loadAll() {
   const firstLoad = !crmReady;
   crmReady = true;
   if (firstLoad) selectView(viewFromHash());
-  else if (Object.hasOwn(ACTIVITY, reportSource)) void loadActivity();
+  else if (Object.hasOwn(ACTIVITY, reportSource)) { void loadActivity(); if (reportSource === 'actions') void loadActionChart(); }
   else void loadReport();
   allCountries = null;
   // The first load takes the filters from the URL. After that, each change of a filter writes the URL.
@@ -2014,6 +2144,7 @@ function clearCRM() {
   $('crm-loading').hidden = true;
   crmReady = false; reportRequest++; reportCache.clear(); reportFilters.clear();
   clearTimeout(activityTimer); activityRequest++; activityViews.clear();
+  chartActions = chartView = null; chartRequest++; chartPeriod = 'all'; $('chart-body').replaceChildren(); $('chart-tip').hidden = true;
   $('activity').hidden = true; $('activity').removeAttribute('aria-busy');
   $('activity-query').value = ''; $('activity-field').value = 'all';
   for (const id of ['activity-cols', 'activity-head', 'activity-rows', 'activity-status', 'activity-pager']) $(id).replaceChildren();
