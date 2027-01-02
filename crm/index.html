@@ -1787,16 +1787,31 @@ $('activity-pager').onclick = e => {
 
 /* The chart of the Actions tab: the cumulative number of next actions that each team member made in the CRM
    or with Claude, for a period (Vadym, 26 Dec 2026). The actions of the n8n and system automations are not in it.
+   For a member with `messages` (the Kanbox account ID), the number also includes the LinkedIn messages that
+   the member sent outside the CRM (Lana, 2 Jan 2027).
    The filters of the table do not change the chart. */
 const CHART_TEAM = [
   {name: 'Vadym', match: /vadym/i, color: 'var(--pen)', dash: ''},
-  {name: 'Lana', match: /lana/i, color: 'var(--ink)', dash: ''},
+  {name: 'Lana', match: /lana/i, color: 'var(--ink)', dash: '', messages: 34913},
   {name: 'Bessie', match: /bessie/i, color: 'var(--muted)', dash: '5 4'}
 ];
 const CHART_PERIODS = [['all', 'All time'], ['365', '365 days'], ['90', '90 days'], ['30', '30 days'], ['7', '7 days']];
 const chartDay = new Intl.DateTimeFormat('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'});
 let chartPeriod = 'all', chartActions = null, chartRequest = 0, chartView = null;
 
+// The messages that a member sent outside the CRM, from the first action of the team. A message with the same person
+// and text as a done action came from the CRM, so it is not counted again.
+async function manualMessages(member, since) {
+  const key = r => `${r.person_id}|${(r.text || '').replace(/\s+/g, ' ').trim()}`;
+  const [sent, done] = await Promise.all([
+    readAll('events', 'id,person_id,occurred_at,text:data->>text', ['id'],
+      q => q.eq('type', 'linkedin.sent').eq('data->>account_id', String(member.messages)).gte('occurred_at', since)),
+    readAll('next_actions', 'id,person_id,text,people!inner(owner)', ['id'],
+      q => q.eq('type', 'send_message').eq('status', 'done').eq('people.owner', member.name))
+  ]);
+  const fromCrm = new Set(done.map(key));
+  return sent.filter(r => !fromCrm.has(key(r))).map(r => ({at: Date.parse(r.occurred_at), who: CHART_TEAM.indexOf(member)}));
+}
 async function loadActionChart() {
   const version = authVersion, request = ++chartRequest;
   const stale = () => version !== authVersion || request !== chartRequest;
@@ -1805,7 +1820,11 @@ async function loadActionChart() {
     const rows = await readAll('next_actions', 'id,created_at,created_by', ['id'],
       q => q.or('created_by.like."crm:*",created_by.like."claude:*"'));
     if (stale()) return;
-    chartActions = rows.map(r => ({at: Date.parse(r.created_at), who: CHART_TEAM.findIndex(m => m.match.test(r.created_by))})).filter(r => r.who >= 0);
+    const actions = rows.map(r => ({at: Date.parse(r.created_at), who: CHART_TEAM.findIndex(m => m.match.test(r.created_by))})).filter(r => r.who >= 0);
+    const since = actions.length ? new Date(utcDay(actions.reduce((min, a) => Math.min(min, a.at), Infinity))).toISOString() : null;
+    const messages = since ? await Promise.all(CHART_TEAM.filter(m => m.messages).map(m => manualMessages(m, since))) : [];
+    if (stale()) return;
+    chartActions = actions.concat(...messages);
     renderActionChart();
   } catch (error) {
     if (stale()) return;
@@ -1865,7 +1884,7 @@ function renderActionChart() {
     `<li><svg viewBox="0 0 32 12" aria-hidden="true"><line x2="32" y1="6" y2="6" ${stroke(m)}/></svg>${m.name} <strong>${number(sums[j])}</strong></li>`).join('')}</ul>
     <div class="chart-scroll"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cumulative number of next actions: ${CHART_TEAM.map((m, j) => `${m.name} ${sums[j]}`).join(', ')}">
       ${grid}<line id="chart-cross" y1="${T}" y2="${T + ph}" stroke="var(--rule-strong)" visibility="hidden"/>${lines}${dots}${labels}${hits}</svg></div>
-    ${reportNote(`${reportDate.format(days[0])} to ${reportDate.format(days[last])}, days in UTC. Actions that the team made in the CRM or with Claude, without the automations. A changed text makes a new action. The table filters do not change this chart.`)}
+    ${reportNote(`${reportDate.format(days[0])} to ${reportDate.format(days[last])}, days in UTC. Actions that the team made in the CRM or with Claude, without the automations. A changed text makes a new action. For ${CHART_TEAM.filter(m => m.messages).map(m => m.name).join(', ')}, the number also includes the LinkedIn messages sent outside the CRM. The table filters do not change this chart.`)}
     <details class="report-note"><summary>Show chart values</summary>${active.length ? reportTable(['Day (UTC)', ...CHART_TEAM.map(m => `${m.name}: day (total)`)],
       active.map(i => [reportDate.format(days[i]), ...CHART_TEAM.map((m, j) => `${number(daily[j][i])} (${number(total[j][i])})`)])) : reportNote('No actions in this period.')}</details>`;
   chartView = {...data, x};
