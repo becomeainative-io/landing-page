@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Partner offer | Become AI Native</title>
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="strict-origin">
+<link rel="icon" type="image/svg+xml" href="/shared/favicon.svg?v=2">
+<link rel="stylesheet" href="/shared/consent.css">
+<script>
+/* The link is /partner-offer/?pid=<public ID>#<ID of 32 characters>, or #<ID>/roadmap for the second document.
+   The ID opens the documents, so we remove it from the address before consent.js loads: Google must not get it. */
+var offerLink = (function () {
+  var m = location.hash.toLowerCase().match(/^#([a-z0-9]{32})(?:(?:\/|%2f)(roadmap|offer))?/), id = m ? m[1] : '', KEY = 'bain-partner-offer';
+  try { if (id) localStorage.setItem(KEY, id); else id = localStorage.getItem(KEY) || ''; } catch (e) { /* The browser does not keep the ID. */ }
+  if (m) history.replaceState(null, '', location.pathname + location.search);
+  return { id: id, tab: m && m[2] || 'offer' };
+})();
+</script>
+<script src="/shared/consent.js?v=8"></script>
+<script src="/shared/pid.js?v=2"></script>
+<style>
+/* Colors and fonts: DESIGN.md. */
+@font-face { font-family: 'Schibsted Grotesk'; font-weight: 400 800; font-display: swap; src: url(/shared/fonts/schibsted-grotesk-latin.woff2) format('woff2'); }
+@font-face { font-family: 'Caveat'; font-weight: 500 700; font-display: swap; src: url(/shared/fonts/caveat-latin.woff2) format('woff2'); }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #F4F5F7; color: #111; font: 400 17px/1.5 'Schibsted Grotesk', system-ui, sans-serif; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid #1A4DFF; outline-offset: 2px; }
+header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 24px; background: #fff; border-bottom: 1px solid #DADDE3; }
+.logo { color: #111; text-decoration: none; font-weight: 800; font-size: 22px; letter-spacing: -.045em; white-space: nowrap; }
+.logo span { display: inline-block; margin-left: 4px; font-family: 'Caveat', cursive; letter-spacing: 0; color: #1A4DFF; transform: rotate(-6deg); }
+nav { display: flex; }
+nav button { min-height: 44px; margin-left: -1px; padding: 0 18px; border: 1px solid #B5B9C2; border-radius: 0; background: #fff; color: #111; font: 700 15px/1 'Schibsted Grotesk', system-ui, sans-serif; cursor: pointer; }
+nav button[aria-pressed=true] { background: #111; border-color: #111; color: #fff; }
+iframe { display: block; width: 100%; height: 100vh; border: 0; }
+#message { max-width: 520px; margin: 72px auto; padding: 0 24px; }
+@media (max-width: 720px) { header { padding: 8px 12px; } .logo { font-size: 18px; } nav button { padding: 0 12px; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="logo" href="/">become<span>ai native</span></a>
+  <nav id="tabs" aria-label="Documents" hidden>
+    <button type="button" data-tab="offer">Offer</button>
+    <button type="button" data-tab="roadmap">Roadmap</button>
+  </nav>
+</header>
+<main>
+  <p id="message" role="status">Opening the offer…</p>
+  <iframe id="doc" title="Offer" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" hidden></iframe>
+</main>
+<script>
+/* data/<name>.txt is encrypted (AES-256-GCM). Only the ID of the link opens it.
+   content/sales/partners/offer-pages/publish.py of the internal repository writes the files. */
+(function () {
+  var $ = function (id) { return document.getElementById(id); }, frame = $('doc'), docs;
+  function say(text) { $('message').textContent = text; }
+  function sha(text) { return crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); }
+  function fit() {
+    var d = frame.contentDocument;
+    if (d && d.body) frame.style.height = Math.ceil(d.body.getBoundingClientRect().height + 48) + 'px';
+  }
+  function show(tab) {
+    document.querySelectorAll('#tabs button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.tab === tab)); });
+    frame.title = tab === 'roadmap' ? 'Partnership roadmap' : 'Offer';
+    frame.srcdoc = docs[tab];
+    window.scrollTo(0, 0);
+  }
+  frame.onload = function () {
+    var d = frame.contentDocument;
+    if (!d) return;
+    d.querySelectorAll('a[href]').forEach(function (a) {
+      a.href = window.bainIdentity ? window.bainIdentity.addTo(a.getAttribute('href')) : a.href;
+      a.target = '_blank'; a.rel = 'noopener';
+    });
+    fit();
+    if (d.fonts) d.fonts.ready.then(fit);
+  };
+  window.addEventListener('resize', fit);
+  $('tabs').onclick = function (e) { var b = e.target.closest('button'); if (b) show(b.dataset.tab); };
+  // The same tab can get a new link.
+  window.addEventListener('hashchange', function () { if (/^#[a-z0-9]{32}/i.test(location.hash)) location.reload(); });
+  async function open() {
+    if (!window.isSecureContext) return location.replace('https://' + location.host + location.pathname + location.search + '#' + offerLink.id + '/' + offerLink.tab);
+    if (!offerLink.id) return say('This page opens only with the full link that we sent you. Open the link again, or write to us.');
+    try {
+      var name = Array.from(new Uint8Array(await sha('file:' + offerLink.id)), function (b) { return b.toString(16).padStart(2, '0'); }).join('').slice(0, 24);
+      var r = await fetch('/partner-offer/data/' + name + '.txt', { cache: 'no-cache' });
+      if (r.status === 404) return say('This link does not work. Write to us, and we will send you a new one.');
+      if (!r.ok) throw new Error(r.status);
+      var b = Uint8Array.from(atob((await r.text()).trim()), function (c) { return c.charCodeAt(0); });
+      var key = await crypto.subtle.importKey('raw', await sha(offerLink.id), 'AES-GCM', false, ['decrypt']);
+      docs = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))));
+      $('message').hidden = true; $('tabs').hidden = false; frame.hidden = false;
+      show(offerLink.tab);
+    } catch (e) { say('The page did not load. Try again.'); }
+  }
+  void open();
+})();
+</script>
+</body>
+</html>
